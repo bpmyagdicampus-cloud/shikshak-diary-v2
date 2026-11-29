@@ -20,6 +20,7 @@ interface Campus {
   head_name: string | null;
   established_on: string | null;
   academic_year_start_month: number;
+  logo_url: string | null;
 }
 
 interface Form {
@@ -32,6 +33,7 @@ interface Form {
   head_name: string;
   established: string;
   start_month: number;
+  logo: string;
 }
 
 const toForm = (c: Campus): Form => ({
@@ -44,7 +46,32 @@ const toForm = (c: Campus): Form => ({
   head_name: c.head_name ?? "",
   established: c.established_on ?? "",
   start_month: c.academic_year_start_month ?? 4,
+  logo: c.logo_url ?? "",
 });
+
+/** फोटो सानो बनाएर (256px) base64 मा राख्ने; ठूलो फाइल हुँदैन */
+function resizeImage(file: File, maxSide = 256): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("read failed"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("invalid image"));
+      img.onload = () => {
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return reject(new Error("no canvas"));
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/png"));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 const MONTHS: { ne: string; en: string }[] = [
   { ne: "बैशाख", en: "Baisakh" }, { ne: "जेठ", en: "Jestha" }, { ne: "असार", en: "Ashad" },
@@ -69,7 +96,7 @@ export default function Campus() {
     setLoading(true);
     const { data, error } = await supabase
       .from("organizations")
-      .select("id,name,name_en,address,phone,email,website,head_name,established_on,academic_year_start_month")
+      .select("id,name,name_en,address,phone,email,website,head_name,established_on,academic_year_start_month,logo_url")
       .eq("id", orgId)
       .maybeSingle();
     setLoading(false);
@@ -109,6 +136,7 @@ export default function Campus() {
         established_on: form.established || null,
         established_calendar: "bs",
         academic_year_start_month: form.start_month,
+        logo_url: form.logo || null,
       })
       .eq("id", campus.id);
     setBusy(false);
@@ -143,7 +171,8 @@ export default function Campus() {
       </div>
 
       {!editing && (
-        <div className="card">
+        <div className="card space-y-4">
+          {campus.logo_url && <img src={campus.logo_url} alt="" className="h-24 w-24 rounded-xl border border-slate-200 object-contain" />}
           <dl className="grid gap-6 sm:grid-cols-2">
             <Item label={tx("क्याम्पसको नाम (नेपाली)", "Campus name (Nepali)")} value={campus.name} />
             <Item label={tx("क्याम्पसको नाम (English)", "Campus name (English)")} value={campus.name_en ?? ""} />
@@ -194,6 +223,28 @@ export default function Campus() {
               {MONTHS.map((m, i) => <option key={m.en} value={i + 1}>{lang === "ne" ? m.ne : m.en}</option>)}
             </select>
           </label>
+          <div className="sm:col-span-2 space-y-2">
+            <div className="text-sm font-medium">{tx("क्याम्पसको फोटो / लोगो", "Campus photo / logo")}</div>
+            {form.logo && <img src={form.logo} alt="" className="h-24 w-24 rounded-xl border border-slate-200 object-contain" />}
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="file"
+                accept="image/*"
+                className="text-sm"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  try {
+                    const data = await resizeImage(file);
+                    setForm({ ...form, logo: data });
+                  } catch {
+                    toast.error(tx("फोटो पढ्न सकिएन।", "Could not read the image."));
+                  }
+                }}
+              />
+              {form.logo && <button type="button" className="btn-ghost text-xs" onClick={() => setForm({ ...form, logo: "" })}>{tx("फोटो हटाउनुहोस्", "Remove photo")}</button>}
+            </div>
+          </div>
           <div className="sm:col-span-2">
             <BsDateInput label={tx("स्थापना मिति", "Established on")} value={form.established} onChange={(iso) => setForm({ ...form, established: iso })} />
           </div>

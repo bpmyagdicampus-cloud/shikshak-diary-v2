@@ -80,6 +80,7 @@ export default function App() {
         <Route path="account" element={<Account />} />
         <Route path="superadmins" element={<RequireRole ok={can.superAdmin}><SuperAdmins /></RequireRole>} />
         <Route path="orgs" element={<RequireRole ok={can.superAdmin}><Organizations /></RequireRole>} />
+        <Route path="calendar" element={<AnnualCalendar />} />
         <Route path="setup/annual-calendar" element={<RequireRole ok={can.campusAdmin}><AnnualCalendar /></RequireRole>} />
         <Route path="department/academic-calendar" element={<RequireRole ok={can.campusAdmin || can.deptHead || can.teacher}><AcademicCalendar /></RequireRole>} />
         <Route path="plans" element={<RequireRole ok={can.teacher || can.deptHead || can.campusAdmin}><Plans /></RequireRole>} />

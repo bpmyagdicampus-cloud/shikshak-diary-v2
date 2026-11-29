@@ -10,7 +10,8 @@ const BS_MONTHS: { ne: string; en: string }[] = [
   { ne: "माघ", en: "Magh" }, { ne: "फागुन", en: "Falgun" }, { ne: "चैत", en: "Chaitra" },
 ];
 
-const YEARS = Array.from({ length: 21 }, (_, i) => 2075 + i);
+const BS_MIN_YEAR = 2000;
+const BS_MAX_YEAR = 2090;
 const pad = (n: number) => String(n).padStart(2, "0");
 
 interface Parts {
@@ -49,9 +50,12 @@ export interface BsDateInputProps {
 export default function BsDateInput({ label, value, onChange, optional = false }: BsDateInputProps) {
   const { tx, lang } = useT();
   const [parts, setParts] = useState<Parts | null>(partsOf(value));
+  const [yearText, setYearText] = useState(parts ? String(parts.year) : "");
 
   useEffect(() => {
-    setParts(partsOf(value));
+    const p = partsOf(value);
+    setParts(p);
+    setYearText(p ? String(p.year) : "");
   }, [value]);
 
   const update = (patch: Partial<Parts>) => {
@@ -68,10 +72,21 @@ export default function BsDateInput({ label, value, onChange, optional = false }
         {optional && <span className="ml-1 text-xs text-slate-500">({tx("वैकल्पिक", "optional")})</span>}
       </div>
       <div className="grid grid-cols-3 gap-2">
-        <select className="field" value={parts?.year ?? ""} onChange={(e) => update({ year: Number(e.target.value) })}>
-          {!parts && <option value="">{tx("वर्ष", "Year")}</option>}
-          {YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
-        </select>
+        <input
+          className="field"
+          type="number"
+          inputMode="numeric"
+          min={BS_MIN_YEAR}
+          max={BS_MAX_YEAR}
+          placeholder={tx("वर्ष (२००० देखि)", "Year (from 2000)")}
+          value={yearText}
+          onChange={(e) => {
+            const t = e.target.value.replace(/\D/g, "").slice(0, 4);
+            setYearText(t);
+            const y = Number(t);
+            if (t.length === 4 && y >= BS_MIN_YEAR && y <= BS_MAX_YEAR) update({ year: y });
+          }}
+        />
         <select className="field" value={parts?.month ?? ""} onChange={(e) => update({ month: Number(e.target.value) })}>
           {!parts && <option value="">{tx("महिना", "Month")}</option>}
           {BS_MONTHS.map((m, i) => <option key={m.en} value={i + 1}>{lang === "ne" ? m.ne : m.en}</option>)}
