@@ -12,6 +12,8 @@ export interface ExportTable {
   footer?: string;
   /** क्याम्पसको नाम (शीर्षकमा देखिने) */
   campus?: string;
+  /** तलका हस्ताक्षर: भूमिका र नाम (जस्तै: तयार गर्ने, सदर गर्ने, प्रमाणित गर्ने) */
+  signatures?: { role: string; name: string }[];
 }
 
 const esc = (v: string | number): string =>
@@ -36,15 +38,25 @@ export function toHtml(t: ExportTable): string {
   .meta td{border:none;padding:2px 4px}
   .k{width:160px;font-weight:bold}
   .foot{margin-top:24px;font-size:12px}
-  @media print{body{margin:12mm}}
+  /* छाप्दा: हरेक पानामा हेडर दोहोरिन्छ, पङ्क्ति पानाबाट बाहिर काटिँदैन */
+  thead{display:table-header-group}
+  tr{page-break-inside:avoid}
+  .sign{margin-top:36px;width:100%;border:none;page-break-inside:avoid}
+  .sign td{border:none;text-align:center;padding-top:40px;width:33%;font-size:12px}
+  .sign .line{border-top:1px solid #000;padding-top:4px;margin:0 12px}
+  @media print{body{margin:12mm}@page{size:A4;margin:12mm}}
 </style></head><body>
 ${t.campus ? `<div class="campus">${esc(t.campus)}</div>` : ""}
 <h1>${esc(t.title)}</h1>
 <table class="meta">${meta}</table>
 <table style="margin-top:10px"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>
 ${t.footer ? `<div class="foot">${esc(t.footer)}</div>` : ""}
+${t.signatures && t.signatures.length ? `<table class="sign"><tr>${t.signatures.map((g) => `<td><div class="line">${esc(g.name || " ")}</div><div>${esc(g.role)}</div></td>`).join("")}</tr></table>` : ""}
 </body></html>`;
 }
+
+/** सबै मेनुको छाप्ने सामान्य रूप: printOrPdf नै प्रयोग गर्नुहोस् */
+export const printTable = (t: ExportTable): void => printOrPdf(t);
 
 /** Print / PDF: नयाँ window खोलेर print dialog (PDF मा Save as PDF छान्नुहोस्) */
 export function printOrPdf(t: ExportTable): void {

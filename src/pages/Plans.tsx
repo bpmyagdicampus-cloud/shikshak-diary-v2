@@ -19,7 +19,7 @@ import {
 import BsDateInput from "../components/common/BsDateInput";
 import RecordModal from "../components/common/RecordModal";
 import ItemMenu, { type ItemAction } from "../components/ItemMenu";
-import type { ExportTable } from "../lib/exporters";
+import { printOrPdf, type ExportTable } from "../lib/exporters";
 
 /** शिक्षण योजना: एकाइ, दैनिक पाठ, र स्वीकृति — एउटै व्यवस्थित लेआउटमा */
 
@@ -303,6 +303,71 @@ export default function Plans() {
     </div>
   );
 
+  /* सम्पूर्ण योजना छाप्ने: सबै एकाइ र पाठ, लाइनबाइलाइन तालिकामा, हस्ताक्षर सहित */
+  const printWholePlan = async () => {
+    if (!csId || !orgId) return;
+    const [cs, campusRes] = await Promise.all([
+      supabase.from("class_subjects").select("class_id,teacher_user_id").eq("id", csId).maybeSingle(),
+      supabase.from("organizations").select("head_name").eq("id", orgId).maybeSingle(),
+    ]);
+    const csRow = cs.data as { class_id: string; teacher_user_id: string | null } | null;
+    let deptHeadName = "";
+    if (csRow) {
+      const cls = await supabase.from("classes").select("department_id").eq("id", csRow.class_id).maybeSingle();
+      const deptId = (cls.data as { department_id: string } | null)?.department_id;
+      if (deptId) {
+        const hm = await supabase.from("memberships").select("user_id").eq("org_id", orgId).eq("department_id", deptId).eq("role", "department_head").eq("is_active", true).limit(1).maybeSingle();
+        const uid = (hm.data as { user_id: string } | null)?.user_id;
+        if (uid) {
+          const pr = await supabase.from("profiles").select("full_name").eq("id", uid).maybeSingle();
+          deptHeadName = (pr.data as { full_name: string } | null)?.full_name ?? "";
+        }
+      }
+    }
+    const teacherName = useAuthStore.getState().profile?.fullName ?? "";
+    const chief = (campusRes.data as { head_name: string | null } | null)?.head_name ?? "";
+
+    const unitRows = plan.units.map((u) => [
+      tx("एकाइ", "Unit"),
+      String(u.unitNo),
+      u.title,
+      u.topics || "—",
+      u.plannedLh,
+      u.startDate ? displayDate(u.startDate, datePref) : "—",
+      u.endDate ? displayDate(u.endDate, datePref) : "—",
+      statusText(u.status),
+    ] as (string | number)[]);
+    const lessonRows = plan.lessons.map((l) => [
+      tx("पाठ", "Lesson"),
+      "—",
+      l.title,
+      l.objectives || "—",
+      l.lh,
+      displayDate(l.planDate, datePref),
+      displayDate(l.planDate, datePref),
+      statusText(l.status),
+    ] as (string | number)[]);
+
+    printOrPdf({
+      title: tx("सम्पूर्ण शिक्षण योजना", "Complete teaching plan"),
+      campus: campusName,
+      meta: [
+        [tx("कक्षा-विषय", "Class-subject"), csLabel(csId)],
+        [tx("शैक्षिक वर्ष", "Academic year"), cal.yearName ?? "—"],
+        [tx("कुल एकाइ", "Total units"), String(plan.units.length)],
+        [tx("कुल पाठ योजना", "Total lesson plans"), String(plan.lessons.length)],
+        [tx("योजना LH / कक्षा कुल LH", "Planned LH / class total LH"), `${plan.units.reduce((x, u) => x + u.plannedLh, 0)} / ${selected?.totalLh ?? 0}`],
+      ],
+      headers: [tx("प्रकार", "Type"), tx("नं", "No."), tx("शीर्षक", "Title"), tx("विषयवस्तु / उद्देश्य", "Topics / Objectives"), "LH", tx("सुरु", "From"), tx("अन्त्य", "To"), tx("स्थिति", "Status")],
+      rows: [...unitRows, ...lessonRows],
+      signatures: [
+        { role: tx("तयार गर्ने (शिक्षक)", "Prepared by (Teacher)"), name: teacherName },
+        { role: tx("सदर गर्ने (विभागीय प्रमुख)", "Approved by (Department head)"), name: deptHeadName },
+        { role: tx("प्रमाणित गर्ने (क्याम्पस प्रमुख)", "Certified by (Campus Chief)"), name: chief },
+      ],
+    });
+  };
+
   const tabBtn = (t: Tab, label: string) => (
     <button
       type="button"
@@ -326,6 +391,14 @@ export default function Plans() {
       </div>
 
       {mine.error && <p className="text-sm text-red-600">{mine.error}</p>}
+
+      {tab !== "approve" && csId && (
+        <div className="flex justify-end">
+          <button type="button" className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50" onClick={() => void printWholePlan()}>
+            {tx("सम्पूर्ण योजना प्रिन्ट / PDF", "Print / PDF whole plan")}
+          </button>
+        </div>
+      )}
 
       {/* कक्षा-विषय छनोट */}
       {tab !== "approve" && (
