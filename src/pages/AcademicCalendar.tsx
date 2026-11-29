@@ -9,6 +9,8 @@ import { displayDate } from "../lib/dates";
 import { todayIso } from "../lib/calendarDays";
 import BsDateInput from "../components/common/BsDateInput";
 import EntryRow, { InlineEdit } from "../components/EntryRow";
+import CalendarGrid from "../components/calendar/CalendarGrid";
+import type { CalEvent } from "../lib/calendarDays";
 import type { ItemAction } from "../components/ItemMenu";
 
 /** विभाग अनुसार शैक्षिक कार्यतालिका — विभाग प्रमुख/admin सम्पादन; विभागका शिक्षक पढ्ने मात्र */
@@ -22,7 +24,7 @@ const ITEM_TYPES: ItemType[] = [
 ];
 
 interface Dept { id: string; name: string; name_en: string | null }
-interface YearOpt { id: string; name: string; is_active: boolean }
+interface YearOpt { id: string; name: string; is_active: boolean; calendar_system: "bs" | "ad" }
 interface Header {
   id: string;
   classStart: string;
@@ -86,7 +88,7 @@ export default function AcademicCalendar() {
     if (!orgId) return;
     (async () => {
       const [y, d] = await Promise.all([
-        supabase.from("academic_years").select("id,name,is_active").eq("org_id", orgId).is("archived_at", null).order("start_date", { ascending: false }),
+        supabase.from("academic_years").select("id,name,is_active,calendar_system").eq("org_id", orgId).is("archived_at", null).order("start_date", { ascending: false }),
         supabase.from("departments").select("id,name,name_en").eq("org_id", orgId).is("archived_at", null).order("name"),
       ]);
       if (y.error) toast.error(y.error.message);
@@ -268,6 +270,17 @@ export default function AcademicCalendar() {
   };
 
   const deptName = depts.find((d) => d.id === deptId);
+  const selYear = years.find((y) => y.id === yearId);
+  const system: "bs" | "ad" = selYear?.calendar_system === "ad" ? "ad" : "bs";
+  const gridEvents: CalEvent[] = items.map((it) => ({
+    id: it.id,
+    title: it.title,
+    eventType: it.itemType,
+    startDate: it.startDate,
+    endDate: it.endDate,
+    teachingOff: it.itemType === "winter_vacation" || it.itemType === "summer_vacation",
+    campusOpen: false,
+  }));
 
   return (
     <div className="space-y-6">
@@ -362,6 +375,10 @@ export default function AcademicCalendar() {
                 <div className="sm:col-span-2"><button className="btn" disabled={busy}>{tx("थप्नुहोस्", "Add")}</button></div>
               </form>
             )}
+
+            <div className="card">
+              <CalendarGrid events={gridEvents} weeklyOff={[6]} system={system} />
+            </div>
 
             {items.map((it) => (
               <EntryRow key={it.id} title={`${typeLabel(it.itemType)} · ${it.title}`} archived={false} actions={itemActions(it)}>

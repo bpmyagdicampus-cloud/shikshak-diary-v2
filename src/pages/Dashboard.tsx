@@ -7,6 +7,7 @@ import { asRows } from "../lib/crud";
 import { displayDate } from "../lib/dates";
 import { classifyDay, todayIso, weekdayOf, type CalEvent, type DayKind } from "../lib/calendarDays";
 import CalendarGrid from "../components/calendar/CalendarGrid";
+import { useActiveYearSystem } from "../hooks/useActiveYearSystem";
 
 /** गृहपृष्ठ: क्याम्पसको परिचय, आजको स्थिति, र क्यालेन्डर */
 
@@ -40,6 +41,7 @@ export default function Dashboard() {
   const { profile } = useAuth();
   const orgId = useAuthStore((s) => s.currentCampusId);
   const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
+  const system = useActiveYearSystem(orgId);
 
   const [org, setOrg] = useState<Org | null>(null);
   const [events, setEvents] = useState<CalEvent[]>([]);
@@ -137,7 +139,7 @@ export default function Dashboard() {
       {/* क्यालेन्डर */}
       <section className="card">
         <div className="mb-3 font-semibold">{tx("क्यालेन्डर", "Calendar")}</div>
-        <CalendarGrid events={events} weeklyOff={weeklyOff} />
+        <CalendarGrid events={events} weeklyOff={weeklyOff} system={system} />
       </section>
     </div>
   );

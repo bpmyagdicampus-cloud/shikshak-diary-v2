@@ -8,6 +8,7 @@ import { asRows, writeOp } from "../lib/crud";
 import { displayDate } from "../lib/dates";
 import { todayIso, type CalEvent } from "../lib/calendarDays";
 import BsDateInput from "../components/common/BsDateInput";
+import { useActiveYearSystem } from "../hooks/useActiveYearSystem";
 import CalendarGrid from "../components/calendar/CalendarGrid";
 import EntryRow from "../components/EntryRow";
 import type { ItemAction } from "../components/ItemMenu";
@@ -49,6 +50,7 @@ export default function AnnualCalendar() {
   const orgId = useAuthStore((s) => s.currentCampusId);
   const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
   const canEdit = can.campusAdmin;
+  const system = useActiveYearSystem(orgId);
 
   const [tab, setTab] = useState<"list" | "calendar">("list");
   const [types, setTypes] = useState<EventType[]>([]);
@@ -302,7 +304,7 @@ export default function AnnualCalendar() {
 
       {loading && <p className="text-sm text-slate-500">{tx("लोड हुँदैछ…", "Loading…")}</p>}
 
-      {tab === "calendar" && <CalendarGrid events={events} weeklyOff={weeklyOff} />}
+      {tab === "calendar" && <CalendarGrid events={events} weeklyOff={weeklyOff} system={system} />}
 
       {tab === "list" && (
         <div className="space-y-3">
