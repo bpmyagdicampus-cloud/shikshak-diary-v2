@@ -22,7 +22,7 @@ export function toHtml(t: ExportTable): string {
   const meta = t.meta.map(([k, v]) => `<tr><td class="k">${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
   const head = t.headers.map((h) => `<th>${esc(h)}</th>`).join("");
   const body = t.rows
-    .map((r) => `<tr>${r.map((c, i) => `<td${typeof c === "number" ? ' class="n"' : ""}>${esc(c)}</td>`).join("")}</tr>`)
+    .map((r) => `<tr>${r.map((c) => `<td${typeof c === "number" ? ' class="n"' : ""}>${esc(c)}</td>`).join("")}</tr>`)
     .join("");
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(t.title)}</title>
 <style>
