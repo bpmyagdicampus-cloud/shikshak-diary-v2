@@ -26,7 +26,7 @@ export type Membership = {
   org_name: string;
 };
 
-export type OrgOption = { id: string; name: string };
+export type OrgOption = { id: string; name: string; name_en: string | null };
 
 export type CampusRoles = {
   superAdmin: boolean;
@@ -83,7 +83,7 @@ export function useAuth(): AuthView {
       activeOrgId: s.currentCampusId ?? "",
       setActiveOrg: s.setCurrentCampus,
       activeMemberships: memberships.filter((m) => m.org_id === s.currentCampusId),
-      orgOptions: s.campuses.map((c) => ({ id: c.id, name: c.name })),
+      orgOptions: s.campuses.map((c) => ({ id: c.id, name: c.name, name_en: c.nameEn })),
       can: {
         superAdmin: rbac.isSuperAdmin,
         campusAdmin: rbac.isCampusAdmin,

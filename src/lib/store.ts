@@ -22,6 +22,7 @@ export interface Membership {
   /** Tenant ID (DB: organizations.id / memberships.org_id) */
   campusId: string;
   campusName: string;
+  campusNameEn: string | null;
   role: AppRole;
   departmentId: string | null;
 }
@@ -29,6 +30,7 @@ export interface Membership {
 export interface CampusOption {
   id: string;
   name: string;
+  nameEn: string | null;
 }
 
 export interface RbacFlags {
@@ -60,7 +62,7 @@ interface MembershipRow {
   role: AppRole;
   department_id: string | null;
   /** Supabase embed कहिले object, कहिले array फर्काउँछ */
-  organizations: { name: string } | { name: string }[] | null;
+  organizations: { name: string; name_en: string | null } | { name: string; name_en: string | null }[] | null;
 }
 
 /** organizations embed लाई एउटै नाममा normalize गर्छ */
@@ -70,9 +72,16 @@ function orgName(o: MembershipRow["organizations"]): string {
   return o.name;
 }
 
+function orgNameEn(o: MembershipRow["organizations"]): string | null {
+  if (!o) return null;
+  if (Array.isArray(o)) return o[0]?.name_en ?? null;
+  return o.name_en;
+}
+
 interface OrgRow {
   id: string;
   name: string;
+  name_en: string | null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -170,7 +179,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         supabase.from("platform_roles").select("user_id").eq("user_id", uid).maybeSingle(),
         supabase
           .from("memberships")
-          .select("id,org_id,role,department_id,organizations(name)")
+          .select("id,org_id,role,department_id,organizations(name,name_en)")
           .eq("user_id", uid)
           .eq("is_active", true),
       ]);
@@ -197,6 +206,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         id: m.id,
         campusId: m.org_id,
         campusName: orgName(m.organizations),
+        campusNameEn: orgNameEn(m.organizations),
         role: m.role,
         departmentId: m.department_id,
       }));
@@ -206,16 +216,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (isSuperAdmin) {
         const { data: orgs, error: orgErr } = await supabase
           .from("organizations")
-          .select("id,name")
+          .select("id,name,name_en")
           .is("archived_at", null)
           .order("name");
         if (orgErr) throw orgErr;
         const orgRows = ((orgs ?? []) as unknown) as OrgRow[];
-        campuses = orgRows.map((o) => ({ id: o.id, name: o.name }));
+        campuses = orgRows.map((o) => ({ id: o.id, name: o.name, nameEn: o.name_en }));
       } else {
-        const unique = new Map<string, string>();
-        memberships.forEach((m) => unique.set(m.campusId, m.campusName));
-        campuses = [...unique.entries()].map(([id, name]) => ({ id, name }));
+        const unique = new Map<string, { name: string; nameEn: string | null }>();
+        memberships.forEach((m) => unique.set(m.campusId, { name: m.campusName, nameEn: m.campusNameEn }));
+        campuses = [...unique.entries()].map(([id, v]) => ({ id, name: v.name, nameEn: v.nameEn }));
       }
 
       set({
