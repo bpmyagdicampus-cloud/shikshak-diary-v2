@@ -16,6 +16,10 @@ type Row = {
   full_name: string;
   email: string | null;
   phone: string | null;
+  address: string;
+  designation: string;
+  qualification: string;
+  joined_on: string | null;
 };
 
 const ROLE_KEYS = ["admin", "department_head", "teacher", "student"] as const;
@@ -52,6 +56,10 @@ export default function Members() {
   // फारमका मान (चयन गरिएको सदस्यबाट)
   const [fName, setFName] = useState("");
   const [fPhone, setFPhone] = useState("");
+  const [fAddress, setFAddress] = useState("");
+  const [fDesig, setFDesig] = useState("");
+  const [fQual, setFQual] = useState("");
+  const [fJoined, setFJoined] = useState("");
   const [fEmail, setFEmail] = useState("");
   const [fRole, setFRole] = useState<string>("teacher");
   const [fDept, setFDept] = useState("");
@@ -74,16 +82,20 @@ export default function Members() {
     const mem = (m.data ?? []) as { id: string; user_id: string; role: string; department_id: string | null; is_active: boolean }[];
     const ids = [...new Set(mem.map((x) => x.user_id))];
     const { data: profs, error: pErr } = ids.length
-      ? await supabase.from("profiles").select("id,full_name,email,phone").in("id", ids)
+      ? await supabase.from("profiles").select("id,full_name,email,phone,address,designation,qualification,joined_on").in("id", ids)
       : { data: [], error: null };
     if (pErr) setMsg(pErr.message);
-    const byId = new Map(((profs ?? []) as { id: string; full_name: string; email: string | null; phone: string | null }[]).map((p) => [p.id, p]));
+    const byId = new Map(((profs ?? []) as { id: string; full_name: string; email: string | null; phone: string | null; address: string; designation: string; qualification: string; joined_on: string | null }[]).map((p) => [p.id, p]));
     setRows(
       mem.map((x) => ({
         ...x,
         full_name: byId.get(x.user_id)?.full_name ?? "",
         email: byId.get(x.user_id)?.email ?? null,
         phone: byId.get(x.user_id)?.phone ?? null,
+        address: byId.get(x.user_id)?.address ?? "",
+        designation: byId.get(x.user_id)?.designation ?? "",
+        qualification: byId.get(x.user_id)?.qualification ?? "",
+        joined_on: byId.get(x.user_id)?.joined_on ?? null,
       }))
     );
   };
@@ -99,6 +111,10 @@ export default function Members() {
     setResetPw(null);
     setFName(r.full_name);
     setFPhone(r.phone ?? "");
+    setFAddress(r.address);
+    setFDesig(r.designation);
+    setFQual(r.qualification);
+    setFJoined(r.joined_on ?? "");
     setFEmail(r.email ?? "");
     setFRole(r.role);
     setFDept(r.department_id ?? "");
@@ -128,6 +144,20 @@ export default function Members() {
     setOk(true);
     setMsg(label);
     if (after) after(data);
+    await load(orgId);
+  };
+
+  const saveDetails = async () => {
+    if (!sel) return;
+    setBusy(true);
+    const { error } = await supabase
+      .from("profiles")
+      .update({ address: fAddress.trim(), designation: fDesig.trim(), qualification: fQual.trim(), joined_on: fJoined || null })
+      .eq("id", sel.user_id);
+    setBusy(false);
+    if (error) return setMsg(error.message);
+    setOk(true);
+    setMsg(tx("व्यक्तिगत विवरण सेभ भयो", "Personal details saved"));
     await load(orgId);
   };
 
@@ -220,6 +250,26 @@ export default function Members() {
                 <input className={inputCls} value={fPhone} onChange={(e) => setFPhone(e.target.value)} />
               </label>
               <button className="btn-ghost text-sm" disabled={busy} onClick={() => void saveProfile()}>{tx("नाम/फोन सेभ", "Save name/phone")}</button>
+
+              <div className="grid gap-3 border-t border-slate-200 pt-4 sm:grid-cols-2">
+                <label className="block text-sm sm:col-span-2">
+                  <span className="mb-1 block font-medium">{tx("ठेगाना", "Address")}</span>
+                  <input className={inputCls} value={fAddress} onChange={(e) => setFAddress(e.target.value)} />
+                </label>
+                <label className="block text-sm">
+                  <span className="mb-1 block font-medium">{tx("पद", "Designation")}</span>
+                  <input className={inputCls} value={fDesig} onChange={(e) => setFDesig(e.target.value)} />
+                </label>
+                <label className="block text-sm">
+                  <span className="mb-1 block font-medium">{tx("योग्यता", "Qualification")}</span>
+                  <input className={inputCls} value={fQual} onChange={(e) => setFQual(e.target.value)} />
+                </label>
+                <label className="block text-sm sm:col-span-2">
+                  <span className="mb-1 block font-medium">{tx("नियुक्ति मिति (AD)", "Joined on (AD)")}</span>
+                  <input className={inputCls} type="date" value={fJoined} onChange={(e) => setFJoined(e.target.value)} />
+                </label>
+                <button className="btn-ghost text-sm sm:col-span-2" disabled={busy} onClick={() => void saveDetails()}>{tx("व्यक्तिगत विवरण सेभ", "Save personal details")}</button>
+              </div>
 
               <label className="block text-sm">
                 <span className="mb-1 block font-medium">{tx("लगइन इमेल", "Login email")}</span>
