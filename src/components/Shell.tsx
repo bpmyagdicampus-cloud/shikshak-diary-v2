@@ -31,6 +31,7 @@ export default function Shell() {
         { to: "/classes", ne: "कक्षा र सेक्सन", en: "Classes & sections", show: can.campusAdmin },
         { to: "/subjects", ne: "विषय", en: "Subjects", show: can.campusAdmin },
         { to: "/members", ne: "सदस्य", en: "Members", show: can.campusAdmin },
+        { to: "/students", ne: "विद्यार्थी", en: "Students", show: can.campusAdmin || can.deptHead },
         { to: "/years", ne: "शैक्षिक वर्ष", en: "Academic years", show: can.campusAdmin },
         { to: "/setup/annual-calendar", ne: "वार्षिक भित्तेपात्रो सेटिङ", en: "Annual calendar settings", show: can.campusAdmin },
       ],

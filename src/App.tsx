@@ -16,6 +16,7 @@ import Subjects from "./pages/Subjects";
 import Members from "./pages/Members";
 import Account from "./pages/Account";
 import Campus from "./pages/Campus";
+import Students from "./pages/Students";
 import Diary from "./pages/Diary";
 import Plans from "./pages/Plans";
 import AnnualCalendar from "./pages/AnnualCalendar";
@@ -85,6 +86,7 @@ export default function App() {
         <Route path="department/academic-calendar" element={<RequireRole ok={can.campusAdmin || can.deptHead || can.teacher}><AcademicCalendar /></RequireRole>} />
         <Route path="plans" element={<RequireRole ok={can.teacher || can.deptHead || can.campusAdmin}><Plans /></RequireRole>} />
         <Route path="diary" element={<RequireRole ok={can.teacher}><Diary /></RequireRole>} />
+        <Route path="students" element={<RequireRole ok={can.campusAdmin || can.deptHead}><Students /></RequireRole>} />
         <Route path="campus" element={<RequireRole ok={can.campusAdmin}><Campus /></RequireRole>} />
         <Route path="departments" element={<RequireRole ok={can.campusAdmin}><Departments /></RequireRole>} />
         <Route path="classes" element={<RequireRole ok={can.campusAdmin || can.deptHead}><Classes /></RequireRole>} />
