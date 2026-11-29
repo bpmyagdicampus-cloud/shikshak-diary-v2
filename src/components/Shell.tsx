@@ -1,16 +1,23 @@
-import { useState } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { useT, type Lang } from "../lib/i18n";
 
 interface Item { to: string; ne: string; en: string; show: boolean }
 interface Group { key: string; ne: string; en: string; show: boolean; children: Item[] }
+interface Tab { to: string; ne: string; en: string; closable: boolean }
 
-/** माथिको निलो मेनु बार; उप-मेनु त्यसैको तल खुल्छ. एक भन्दा बढी मेनु एकैपटक खुल्छन्. */
+/**
+ * मुख्य निलो मेनु: मेनुमा थिचेमा उप-मेनु त्यसैको मुनि झुण्डिन्छ।
+ * कुनै पनि पृष्ठ खोल्दा त्यो tab बन्छ; tab मा × ले बन्द गर्छ।
+ */
 export default function Shell() {
   const { profile, can, orgOptions, activeOrgId, setActiveOrg, signOut } = useAuth();
   const { lang, setLang, tx, pick } = useT();
-  const [openKeys, setOpenKeys] = useState<string[]>([]);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
+  const navRef = useRef<HTMLDivElement>(null);
 
   const top: Item[] = [
     { to: "/", ne: "गृहपृष्ठ", en: "Home", show: true },
@@ -30,8 +37,8 @@ export default function Shell() {
         { to: "/departments", ne: "विभाग र कार्यक्रम", en: "Departments & programs", show: can.campusAdmin },
         { to: "/classes", ne: "कक्षा र सेक्सन", en: "Classes & sections", show: can.campusAdmin },
         { to: "/subjects", ne: "विषय", en: "Subjects", show: can.campusAdmin },
-        { to: "/members", ne: "सदस्य", en: "Members", show: can.campusAdmin },
         { to: "/students", ne: "विद्यार्थी", en: "Students", show: can.campusAdmin || can.deptHead },
+        { to: "/members", ne: "सदस्य", en: "Members", show: can.campusAdmin },
         { to: "/years", ne: "शैक्षिक वर्ष", en: "Academic years", show: can.campusAdmin },
         { to: "/setup/annual-calendar", ne: "वार्षिक भित्तेपात्रो सेटिङ", en: "Annual calendar settings", show: can.campusAdmin },
       ],
@@ -47,9 +54,39 @@ export default function Shell() {
 
   const visibleTop = top.filter((i) => i.show);
   const visibleGroups = groups.filter((g) => g.show && g.children.some((c) => c.show));
+  const allItems = useMemo(() => [...top, ...groups.flatMap((g) => g.children)], [can]); // eslint-disable-line react-hooks/exhaustive-deps
   const label = (i: { ne: string; en: string }) => (lang === "ne" ? i.ne : i.en);
-  const toggle = (key: string) => setOpenKeys((k) => (k.includes(key) ? k.filter((x) => x !== key) : [...k, key]));
-  const mobileItems: Item[] = [...visibleTop, ...visibleGroups.flatMap((g) => g.children.filter((c) => c.show))];
+
+  // खुला tab हरू
+  const [tabs, setTabs] = useState<Tab[]>([{ to: "/", ne: "गृहपृष्ठ", en: "Home", closable: false }]);
+
+  // URL परिवर्तन हुँदा त्यो पृष्ठ tab मा थपिन्छ
+  useEffect(() => {
+    const path = location.pathname;
+    const item = allItems.find((i) => i.to === path);
+    if (!item) return;
+    setTabs((cur) => (cur.some((t) => t.to === path) ? cur : [...cur, { to: item.to, ne: item.ne, en: item.en, closable: item.to !== "/" }]));
+  }, [location.pathname, allItems]);
+
+  // बाहिर थिचेमा dropdown बन्द
+  useEffect(() => {
+    const close = (e: MouseEvent) => {
+      if (navRef.current && !navRef.current.contains(e.target as Node)) setOpenGroup(null);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, []);
+
+  const closeTab = (to: string) => {
+    const remaining = tabs.filter((t) => t.to !== to);
+    setTabs(remaining);
+    if (location.pathname === to) {
+      const last = remaining[remaining.length - 1];
+      navigate(last ? last.to : "/");
+    }
+  };
+
+  const toggleGroup = (key: string) => setOpenGroup((k) => (k === key ? null : key));
 
   const switcher = orgOptions.length > 1 ? (
     <select
@@ -64,12 +101,11 @@ export default function Shell() {
     </select>
   ) : null;
 
-  const linkCls = ({ isActive }: { isActive: boolean }) =>
-    `whitespace-nowrap rounded-md px-3 py-2 text-sm font-semibold ${isActive ? "bg-white/20 text-white" : "text-white/90 hover:bg-white/10"}`;
+  const mainBtn = "whitespace-nowrap rounded-md px-3 py-2 text-sm font-semibold text-white/90 hover:bg-white/10";
+  const mainActive = "bg-white/20 text-white";
 
   return (
     <div className="min-h-screen">
-      {/* ऊपरी पट्टी */}
       <header className="hidden items-center justify-between gap-4 bg-slate-900 px-5 py-2 text-white md:flex">
         <div className="text-lg font-bold">{tx("शिक्षक डायरी", "Shikshak Diary")}</div>
         <div className="flex items-center gap-3">
@@ -83,40 +119,70 @@ export default function Shell() {
         </div>
       </header>
 
-      {/* निलो मुख्य मेनु (desktop) */}
-      <nav className="hidden items-center gap-1 overflow-x-auto bg-brand px-4 md:flex">
-        {visibleTop.map((i) => (
-          <NavLink key={i.to} to={i.to} end className={linkCls}>{label(i)}</NavLink>
-        ))}
-        {visibleGroups.map((g) => {
-          const open = openKeys.includes(g.key);
-          return (
+      {/* मुख्य निलो मेनु + तलको dropdown */}
+      <nav ref={navRef} className="relative hidden bg-brand md:block">
+        <div className="flex items-center gap-1 overflow-x-auto px-4">
+          {visibleTop.map((i) => (
             <button
-              key={g.key}
+              key={i.to}
               type="button"
-              onClick={() => toggle(g.key)}
-              aria-expanded={open}
-              className={`whitespace-nowrap rounded-md px-3 py-2 text-sm font-semibold ${open ? "bg-white/20 text-white" : "text-white/90 hover:bg-white/10"}`}
+              onClick={() => { setOpenGroup(null); navigate(i.to); }}
+              className={`${mainBtn} ${location.pathname === i.to ? mainActive : ""}`}
             >
-              {label(g)} {open ? "▴" : "▾"}
+              {label(i)}
             </button>
-          );
-        })}
+          ))}
+          {visibleGroups.map((g) => {
+            const open = openGroup === g.key;
+            return (
+              <div key={g.key} className="relative">
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(g.key)}
+                  aria-expanded={open}
+                  className={`${mainBtn} ${open ? mainActive : ""}`}
+                >
+                  {label(g)} {open ? "▴" : "▾"}
+                </button>
+                {open && (
+                  <div className="absolute left-0 top-full z-40 mt-0 min-w-[16rem] overflow-hidden rounded-b-lg border border-slate-200 bg-white py-1 shadow-xl">
+                    {g.children.filter((c) => c.show).map((c) => (
+                      <button
+                        key={c.to}
+                        type="button"
+                        onClick={() => { setOpenGroup(null); navigate(c.to); }}
+                        className={`block w-full px-4 py-2 text-left text-sm ${location.pathname === c.to ? "bg-brand text-white" : "text-slate-800 hover:bg-slate-100"}`}
+                      >
+                        {label(c)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </nav>
 
-      {/* उप-मेनु: निलो लाइनको ठीक तल, एकभन्दा बढी खुल्न सक्ने */}
-      {visibleGroups.filter((g) => openKeys.includes(g.key)).map((g) => (
-        <div key={g.key} className="hidden flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-4 py-2 shadow-sm md:flex">
-          <span className="mr-2 text-xs font-bold uppercase tracking-wide text-slate-500">{label(g)}:</span>
-          {g.children.filter((c) => c.show).map((c) => (
-            <NavLink key={c.to} to={c.to} end className={({ isActive }) => `rounded-full px-3 py-1.5 text-sm ${isActive ? "bg-brand text-white" : "bg-slate-100 text-slate-800 hover:bg-slate-200"}`}>
-              {label(c)}
-            </NavLink>
-          ))}
-        </div>
-      ))}
+      {/* खुला पृष्ठहरूको tab पट्टी */}
+      <div className="hidden items-end gap-1 overflow-x-auto border-b border-slate-200 bg-slate-100 px-3 pt-2 md:flex">
+        {tabs.map((t) => {
+          const active = location.pathname === t.to;
+          return (
+            <div
+              key={t.to}
+              className={`flex shrink-0 items-center gap-2 rounded-t-lg border border-b-0 px-3 py-1.5 text-sm ${active ? "border-slate-300 bg-white font-semibold text-brand" : "border-transparent bg-slate-200 text-slate-600 hover:bg-slate-50"}`}
+            >
+              <button type="button" onClick={() => navigate(t.to)} className="whitespace-nowrap">{label(t)}</button>
+              {t.closable && (
+                <button type="button" aria-label={tx("बन्द गर्नुहोस्", "Close")} onClick={() => closeTab(t.to)} className="rounded px-1 text-slate-500 hover:bg-slate-200 hover:text-red-600">×</button>
+              )}
+            </div>
+          );
+        })}
+      </div>
 
-      {/* मोबाइल: माथिल्लो पट्टी र तल्लो मेनु */}
+      {/* मोबाइल */}
       <header className="sticky top-0 z-20 flex items-center justify-between gap-2 bg-slate-900 px-3 py-2 text-white md:hidden">
         <span className="font-bold">{tx("शिक्षक डायरी", "Shikshak Diary")}</span>
         <div className="flex items-center gap-1">
@@ -127,14 +193,14 @@ export default function Shell() {
       </header>
 
       <nav className="fixed inset-x-0 bottom-0 z-20 flex overflow-x-auto border-t border-slate-200 bg-white md:hidden">
-        {mobileItems.map((i) => (
-          <NavLink key={i.to} to={i.to} end className={({ isActive }) => `min-w-[5.5rem] flex-1 whitespace-nowrap px-2 py-3 text-center text-xs font-semibold ${isActive ? "text-brand" : "text-slate-500"}`}>
+        {[...visibleTop, ...visibleGroups.flatMap((g) => g.children.filter((c) => c.show))].map((i) => (
+          <button key={i.to} type="button" onClick={() => navigate(i.to)} className={`min-w-[5.5rem] flex-1 whitespace-nowrap px-2 py-3 text-center text-xs font-semibold ${location.pathname === i.to ? "text-brand" : "text-slate-500"}`}>
             {label(i)}
-          </NavLink>
+          </button>
         ))}
       </nav>
 
-      <main className="p-4 pb-24 md:p-8 md:pb-8">
+      <main className="p-4 pb-24 md:p-6 md:pb-8">
         <Outlet />
       </main>
     </div>
