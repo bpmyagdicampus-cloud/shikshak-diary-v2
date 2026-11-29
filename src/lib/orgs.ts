@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
 import { useAuth } from "./auth";
 
-export type Org = { id: string; name: string; academic_year_start_month: number };
+export type Org = { id: string; name: string; name_en: string | null; academic_year_start_month: number };
 
 /**
  * व्यवस्थापन गर्न मिल्ने क्याम्पस।
@@ -19,7 +19,7 @@ export function useAllowedOrgs() {
     (async () => {
       const { data } = await supabase
         .from("organizations")
-        .select("id,name,academic_year_start_month")
+        .select("id,name,name_en,academic_year_start_month")
         .is("archived_at", null)
         .order("name");
       const all = (data ?? []) as Org[];
