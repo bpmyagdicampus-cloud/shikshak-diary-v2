@@ -86,8 +86,6 @@ export default function Shell() {
     }
   };
 
-  const toggleGroup = (key: string) => setOpenGroup((k) => (k === key ? null : key));
-
   const switcher = orgOptions.length > 1 ? (
     <select
       className="rounded-md border border-white/40 bg-white/10 px-2 py-1 text-sm text-white"
@@ -121,7 +119,7 @@ export default function Shell() {
 
       {/* मुख्य निलो मेनु + तलको dropdown */}
       <nav ref={navRef} className="relative hidden bg-brand md:block">
-        <div className="flex items-center gap-1 overflow-x-auto px-4">
+        <div className="flex items-center gap-1 px-4">
           {visibleTop.map((i) => (
             <button
               key={i.to}
@@ -135,10 +133,10 @@ export default function Shell() {
           {visibleGroups.map((g) => {
             const open = openGroup === g.key;
             return (
-              <div key={g.key} className="relative">
+              <div key={g.key} className="relative" onMouseEnter={() => setOpenGroup(g.key)} onMouseLeave={() => setOpenGroup(null)}>
                 <button
                   type="button"
-                  onClick={() => toggleGroup(g.key)}
+                  onClick={() => setOpenGroup(g.key)}
                   aria-expanded={open}
                   className={`${mainBtn} ${open ? mainActive : ""}`}
                 >
