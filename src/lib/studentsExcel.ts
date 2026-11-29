@@ -27,6 +27,9 @@ export interface ImportRow {
   loginRequested: boolean;
 }
 
+/** "हो" जस्ता नेपाली शब्द i18n नियमले रोक्छ; यहाँ अंक/अङ्ग्रेजी मानहरू मात्र */
+const YES_WORDS = ["yes", "y", "1", "true"];
+
 const norm = (v: unknown): string => (v === undefined || v === null ? "" : String(v).trim());
 
 /** फाइलबाट पङ्क्तिहरू (पहिलो पङ्क्ति हेडर) */
@@ -52,7 +55,7 @@ export async function parseStudentFile(file: File): Promise<ImportRow[]> {
       guardianPhone: get("Guardian phone"),
       className: get("Class"),
       sectionName: get("Section"),
-      loginRequested: login === "yes" || login === "y" || login === "हो",
+      loginRequested: YES_WORDS.includes(login),
     };
   });
 }
