@@ -15,6 +15,12 @@ export interface UserProfile {
   lang: "ne" | "en";
   datePref: "bs" | "ad";
   mustChangePassword: boolean;
+  avatarUrl: string | null;
+  address: string;
+  phone: string;
+  designation: string;
+  qualification: string;
+  joinedOn: string | null;
 }
 
 export interface Membership {
@@ -54,6 +60,12 @@ interface ProfileRow {
   lang: "ne" | "en";
   date_pref: "bs" | "ad";
   must_change_password: boolean;
+  avatar_url: string | null;
+  address: string | null;
+  phone: string | null;
+  designation: string | null;
+  qualification: string | null;
+  joined_on: string | null;
 }
 
 interface MembershipRow {
@@ -173,7 +185,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const [profileRes, superRes, membershipRes] = await Promise.all([
         supabase
           .from("profiles")
-          .select("id,full_name,email,lang,date_pref,must_change_password")
+          .select("id,full_name,email,lang,date_pref,must_change_password,avatar_url,address,phone,designation,qualification,joined_on")
           .eq("id", uid)
           .maybeSingle(),
         supabase.from("platform_roles").select("user_id").eq("user_id", uid).maybeSingle(),
@@ -198,6 +210,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             lang: profileRow.lang,
             datePref: profileRow.date_pref,
             mustChangePassword: profileRow.must_change_password,
+            avatarUrl: profileRow.avatar_url,
+            address: profileRow.address ?? "",
+            phone: profileRow.phone ?? "",
+            designation: profileRow.designation ?? "",
+            qualification: profileRow.qualification ?? "",
+            joinedOn: profileRow.joined_on,
           }
         : null;
 

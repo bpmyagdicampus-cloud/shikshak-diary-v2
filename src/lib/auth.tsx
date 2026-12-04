@@ -17,6 +17,7 @@ export type Profile = {
   lang: "ne" | "en";
   date_pref: "bs" | "ad";
   must_change_password: boolean;
+  avatar_url: string | null;
 };
 
 export type Membership = {
@@ -63,6 +64,7 @@ export function useAuth(): AuthView {
           lang: s.profile.lang,
           date_pref: s.profile.datePref,
           must_change_password: s.profile.mustChangePassword,
+          avatar_url: s.profile.avatarUrl,
         }
       : null;
 

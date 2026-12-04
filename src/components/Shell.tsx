@@ -112,7 +112,16 @@ export default function Shell() {
             <button className={lang === "ne" ? "rounded bg-white/20 px-2 py-1 text-xs" : "rounded px-2 py-1 text-xs hover:bg-white/10"} onClick={() => setLang("ne" as Lang)}>नेपाली</button>
             <button className={lang === "en" ? "rounded bg-white/20 px-2 py-1 text-xs" : "rounded px-2 py-1 text-xs hover:bg-white/10"} onClick={() => setLang("en" as Lang)}>English</button>
           </div>
-          <span className="text-sm text-white/80">{profile?.full_name || profile?.email}</span>
+          <div className="flex items-center gap-2">
+            <div className="h-8 w-8 overflow-hidden rounded-full border border-white/40 bg-white/10">
+              {profile?.avatar_url ? (
+                <img src={profile.avatar_url} alt="" className="h-full w-full object-cover" />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center text-xs font-bold">{(profile?.full_name || profile?.email || "?").slice(0, 1).toUpperCase()}</div>
+              )}
+            </div>
+            <span className="text-sm text-white/90">{profile?.full_name || profile?.email}</span>
+          </div>
           <button className="rounded-md border border-white/40 px-3 py-1 text-sm hover:bg-white/10" onClick={() => void signOut()}>{tx("बाहिर निस्कनुहोस्", "Sign out")}</button>
         </div>
       </header>
