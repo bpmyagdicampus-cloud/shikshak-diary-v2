@@ -1,336 +1,392 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "../lib/supabase";
 import { useT } from "../lib/i18n";
 import { useAuth } from "../lib/auth";
 import { useAuthStore } from "../lib/store";
 import { asRows, writeOp } from "../lib/crud";
-import { displayDate } from "../lib/dates";
+import { adIsoToBs } from "../lib/dates";
 import { todayIso, type CalEvent } from "../lib/calendarDays";
-import BsDateInput from "../components/common/BsDateInput";
 import { useActiveYearSystem } from "../hooks/useActiveYearSystem";
+import BsDateInput from "../components/common/BsDateInput";
 import CalendarGrid from "../components/calendar/CalendarGrid";
-import EntryRow from "../components/EntryRow";
-import type { ItemAction } from "../components/ItemMenu";
+import RecordModal from "../components/common/RecordModal";
 
-/** क्याम्पसको वार्षिक भित्तेपात्रो: admin सम्पादन; सबै सदस्य हेर्छन् (सूची वा महिना क्यालेन्डर) */
+/** वार्षिक भित्तेपात्रो: सूची (फिल्टर सहित) र क्यालेन्डर; admin ले थप्ने/सम्पादन/निष्क्रिय */
 
-interface EventType { id: string; name: string; isHoliday: boolean }
+interface EventRow {
+  id: string;
+  title: string;
+  description: string;
+  startDate: string;
+  endDate: string | null;
+  teachingOff: boolean;
+  campusOpen: boolean;
+  isActive: boolean;
+}
 
 interface Draft {
   title: string;
-  eventType: string;
+  description: string;
   startDate: string;
+  multi: boolean;
   endDate: string;
-  teachingOff: boolean;
+  holiday: boolean;
   campusOpen: boolean;
-  notes: string;
+  active: boolean;
 }
 
-const WEEK: { ne: string; en: string; day: number }[] = [
-  { ne: "आइतबार", en: "Sunday", day: 0 }, { ne: "सोमबार", en: "Monday", day: 1 }, { ne: "मंगलबार", en: "Tuesday", day: 2 },
-  { ne: "बुधबार", en: "Wednesday", day: 3 }, { ne: "बिहिबार", en: "Thursday", day: 4 }, { ne: "शुक्रबार", en: "Friday", day: 5 },
-  { ne: "शनिबार", en: "Saturday", day: 6 },
+const BS_MONTHS: { ne: string; en: string }[] = [
+  { ne: "बैशाख", en: "Baisakh" }, { ne: "जेठ", en: "Jestha" }, { ne: "असार", en: "Ashad" },
+  { ne: "साउन", en: "Shrawan" }, { ne: "भदौ", en: "Bhadra" }, { ne: "असोज", en: "Ashwin" },
+  { ne: "कार्तिक", en: "Kartik" }, { ne: "मंसिर", en: "Mangsir" }, { ne: "पुष", en: "Poush" },
+  { ne: "माघ", en: "Magh" }, { ne: "फागुन", en: "Falgun" }, { ne: "चैत", en: "Chaitra" },
 ];
 
-const DEFAULT_TYPES: { ne: string; en: string; isHoliday: boolean }[] = [
-  { ne: "कार्यक्रम", en: "Event", isHoliday: false },
-  { ne: "बिदा", en: "Holiday", isHoliday: true },
-  { ne: "परीक्षा", en: "Exam", isHoliday: false },
-  { ne: "क्रियाकलाप", en: "Activity", isHoliday: false },
-];
+const blank = (): Draft => ({ title: "", description: "", startDate: todayIso(), multi: false, endDate: "", holiday: false, campusOpen: false, active: true });
 
-const blankDraft = (typeName: string): Draft => ({
-  title: "", eventType: typeName, startDate: todayIso(), endDate: "", teachingOff: false, campusOpen: false, notes: "",
-});
+const SEL = "h-10 sm:h-9 rounded-lg border border-slate-300 bg-white px-3 text-base sm:text-sm";
+const CARD = "rounded-xl border border-slate-200 bg-white shadow-sm";
 
 export default function AnnualCalendar() {
   const { tx, lang } = useT();
   const { can } = useAuth();
   const orgId = useAuthStore((s) => s.currentCampusId);
-  const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
-  const canEdit = can.campusAdmin;
   const system = useActiveYearSystem(orgId);
+  const canEdit = can.campusAdmin;
 
-  const [tab, setTab] = useState<"list" | "calendar">("list");
-  const [types, setTypes] = useState<EventType[]>([]);
-  const [events, setEvents] = useState<CalEvent[]>([]);
+  const [rows, setRows] = useState<EventRow[]>([]);
   const [weeklyOff, setWeeklyOff] = useState<number[]>([6]);
   const [loading, setLoading] = useState(false);
+  const [view, setView] = useState<"list" | "calendar">("list");
+  const [fYear, setFYear] = useState<string>("");
+  const [fMonth, setFMonth] = useState<string>("");
+  const [fShow, setFShow] = useState<"all" | "holiday" | "event" | "active" | "inactive">("all");
+  const [modal, setModal] = useState<{ id: string | null; draft: Draft } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
-  const [viewId, setViewId] = useState<string | null>(null);
-  const [showSettings, setShowSettings] = useState(false);
-  const [showTypes, setShowTypes] = useState(false);
-  const [newType, setNewType] = useState("");
-  const [newTypeHoliday, setNewTypeHoliday] = useState(false);
-  const [form, setForm] = useState<{ id: string | null; draft: Draft } | null>(null);
 
-  const typeNames = types.map((t) => t.name);
-  const holidayOf = (name: string) => types.find((t) => t.name === name)?.isHoliday ?? false;
-
-  const refresh = useCallback(async () => {
+  const load = useCallback(async () => {
     if (!orgId) return;
     setLoading(true);
-    let { data: tdata, error: terr } = await supabase.from("calendar_event_types").select("id,name,is_holiday").eq("org_id", orgId).order("name");
-    if (terr) toast.error(terr.message);
-    if (!(tdata ?? []).length && canEdit) {
-      await supabase.from("calendar_event_types").insert(DEFAULT_TYPES.map((t) => ({ org_id: orgId, name: t.ne, is_holiday: t.isHoliday })));
-      ({ data: tdata } = await supabase.from("calendar_event_types").select("id,name,is_holiday").eq("org_id", orgId).order("name"));
-    }
-    setTypes(asRows<{ id: string; name: string; is_holiday: boolean }>(tdata).map((t) => ({ id: t.id, name: t.name, isHoliday: t.is_holiday })));
-
-    const s = await supabase.from("campus_calendar_settings").select("weekly_off_days").eq("org_id", orgId).maybeSingle();
-    if (s.data) setWeeklyOff(((s.data as { weekly_off_days: number[] }).weekly_off_days) ?? [6]);
-
     const { data, error } = await supabase
       .from("calendar_events")
-      .select("id,title,event_type,is_holiday,teaching_off,campus_open,start_date,end_date,notes")
+      .select("id,title,description:notes,start_date,end_date,teaching_off,campus_open,is_active")
       .eq("org_id", orgId)
       .order("start_date");
     if (error) toast.error(error.message);
-    setEvents(
-      asRows<{ id: string; title: string; event_type: string; teaching_off: boolean; campus_open: boolean; start_date: string; end_date: string | null; notes: string }>(data).map((e) => ({
-        id: e.id, title: e.title, eventType: e.event_type, teachingOff: e.teaching_off, campusOpen: e.campus_open,
-        startDate: e.start_date, endDate: e.end_date,
+    setRows(
+      asRows<{ id: string; title: string; description: string; start_date: string; end_date: string | null; teaching_off: boolean; campus_open: boolean; is_active: boolean }>(data).map((e) => ({
+        id: e.id, title: e.title, description: e.description, startDate: e.start_date, endDate: e.end_date,
+        teachingOff: e.teaching_off, campusOpen: e.campus_open, isActive: e.is_active,
       }))
     );
+    const s = await supabase.from("campus_calendar_settings").select("weekly_off_days").eq("org_id", orgId).maybeSingle();
+    if (s.data) setWeeklyOff((s.data as { weekly_off_days: number[] }).weekly_off_days ?? [6]);
     setLoading(false);
-  }, [orgId, canEdit]);
+  }, [orgId]);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    void load();
+  }, [load]);
 
+  /* ---- फिल्टर ---- */
+  const bsOf = (iso: string) => adIsoToBs(iso).split("-").map(Number);
+  const yearOptions = useMemo(() => {
+    const ys = new Set<number>([bsOf(todayIso())[0]]);
+    rows.forEach((r) => ys.add(bsOf(r.startDate)[0]));
+    return [...ys].sort((a, b) => b - a);
+  }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const visible = rows.filter((r) => {
+    const [y, m] = bsOf(r.startDate);
+    if (fYear && y !== Number(fYear)) return false;
+    if (fMonth && m !== Number(fMonth)) return false;
+    if (fShow === "holiday") return r.teachingOff;
+    if (fShow === "event") return !r.teachingOff;
+    if (fShow === "active") return r.isActive;
+    if (fShow === "inactive") return !r.isActive;
+    return true;
+  });
+
+  const calEvents: CalEvent[] = rows.filter((r) => r.isActive).map((r) => ({
+    id: r.id, title: r.title, eventType: r.teachingOff ? "holiday" : "event", startDate: r.startDate, endDate: r.endDate,
+    teachingOff: r.teachingOff, campusOpen: r.campusOpen,
+  }));
+
+  /* ---- सेभ / सम्पादन ---- */
   const validate = (d: Draft): string | null => {
-    if (!d.title.trim()) return tx("कार्यक्रमको नाम लेख्नुहोस्।", "Enter the event name.");
-    if (!d.startDate) return tx("सुरु मिति छान्नुहोस्।", "Select the start date.");
-    if (d.endDate && d.endDate < d.startDate) return tx("अन्तिम मिति सुरु मितिभन्दा पछि हुनुपर्छ।", "End date must be after the start date.");
+    if (!d.title.trim()) return tx("विषय (Topic) लेख्नुहोस्।", "Enter the topic name.");
+    if (!d.startDate) return tx("BS मिति छान्नुहोस्।", "Select the BS date.");
+    if (d.multi && (!d.endDate || d.endDate < d.startDate)) return tx("अन्तिम मिति सुरुभन्दा पछि हुनुपर्छ।", "End date must be after the start date.");
     return null;
   };
 
-  const save = async () => {
-    if (!form || !orgId) return;
-    const err = validate(form.draft);
-    if (err) return setNote({ ok: false, text: err });
+  const save = async (): Promise<boolean> => {
+    if (!modal || !orgId) return false;
+    const err = validate(modal.draft);
+    if (err) {
+      toast.error(err);
+      return false;
+    }
+    const d = modal.draft;
     const row = {
-      title: form.draft.title.trim(),
-      event_type: form.draft.eventType,
-      is_holiday: form.draft.teachingOff,
-      teaching_off: form.draft.teachingOff,
-      campus_open: form.draft.campusOpen,
-      start_date: form.draft.startDate,
-      end_date: form.draft.endDate || null,
-      notes: form.draft.notes.trim(),
+      title: d.title.trim(),
+      notes: d.description.trim(),
+      event_type: d.holiday ? "holiday" : "event",
+      is_holiday: d.holiday,
+      teaching_off: d.holiday,
+      campus_open: d.campusOpen,
+      is_active: d.active,
+      start_date: d.startDate,
+      end_date: d.multi ? d.endDate : null,
     };
     setBusy(true);
     const ok = await writeOp(
-      () => (form.id ? supabase.from("calendar_events").update(row).eq("id", form.id) : supabase.from("calendar_events").insert({ ...row, org_id: orgId })),
-      form.id ? tx("कार्यक्रम सम्पादन भयो", "Event updated") : tx("कार्यक्रम थपियो", "Event added")
+      () => (modal.id ? supabase.from("calendar_events").update(row).eq("id", modal.id) : supabase.from("calendar_events").insert({ ...row, org_id: orgId })),
+      modal.id ? tx("अपडेट भयो", "Updated") : tx("थपियो", "Added")
     );
     setBusy(false);
-    if (ok) {
-      setForm(null);
-      setNote({ ok: true, text: tx("भित्तेपात्रोमा सुरक्षित भयो। सबै सदस्यले देख्नेछन्।", "Saved to the calendar. All members can see it.") });
-      await refresh();
-    }
+    if (ok) await load();
+    return ok;
+  };
+
+  const toggleActive = async (r: EventRow) => {
+    setBusy(true);
+    await writeOp(() => supabase.from("calendar_events").update({ is_active: !r.isActive }).eq("id", r.id), r.isActive ? tx("निष्क्रिय गरियो", "Deactivated") : tx("सक्रिय गरियो", "Activated"));
+    setBusy(false);
+    await load();
   };
 
   const remove = async (id: string) => {
-    if (!confirm(tx("यो कार्यक्रम मेटाउने हो?", "Delete this event?"))) return;
+    if (!confirm(tx("यो कार्यक्रम स्थायी रूपमा मेटाउने?", "Permanently delete this event?"))) return;
     setBusy(true);
     await writeOp(() => supabase.from("calendar_events").delete().eq("id", id), tx("मेटियो", "Deleted"));
     setBusy(false);
-    setViewId(null);
-    await refresh();
+    setModal(null);
+    await load();
   };
 
-  const saveWeekly = async () => {
-    if (!orgId) return;
-    setBusy(true);
-    const ok = await writeOp(
-      () => supabase.from("campus_calendar_settings").upsert({ org_id: orgId, weekly_off_days: weeklyOff, updated_at: new Date().toISOString() }),
-      tx("साप्ताहिक बिदा सेभ भयो", "Weekly holidays saved")
-    );
-    setBusy(false);
-    if (ok) await refresh();
+  const openEdit = (r: EventRow) =>
+    setModal({
+      id: r.id,
+      draft: { title: r.title, description: r.description, startDate: r.startDate, multi: !!r.endDate && r.endDate !== r.startDate, endDate: r.endDate ?? "", holiday: r.teachingOff, campusOpen: r.campusOpen, active: r.isActive },
+    });
+
+  const bsLabel = (iso: string) => {
+    const [y, m, d] = bsOf(iso);
+    return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
   };
 
-  const addType = async () => {
-    const name = newType.trim();
-    if (!name || !orgId) return;
-    setBusy(true);
-    const ok = await writeOp(() => supabase.from("calendar_event_types").insert({ org_id: orgId, name, is_holiday: newTypeHoliday }), tx("प्रकार थपियो", "Type added"));
-    setBusy(false);
-    if (ok) {
-      setNewType("");
-      setNewTypeHoliday(false);
-      await refresh();
-    }
-  };
+  const fmtRange = (r: EventRow) => (r.endDate && r.endDate !== r.startDate ? `${bsLabel(r.startDate)} → ${bsLabel(r.endDate)}` : bsLabel(r.startDate));
+  const adLabel = (r: EventRow) => (r.endDate && r.endDate !== r.startDate ? `${r.startDate} → ${r.endDate}` : r.startDate);
 
-  const removeType = async (t: EventType) => {
-    if (!confirm(tx(`"${t.name}" प्रकार मेटाउने हो?`, `Delete type "${t.name}"?`))) return;
-    setBusy(true);
-    await writeOp(() => supabase.from("calendar_event_types").delete().eq("id", t.id), tx("प्रकार मेटियो", "Type deleted"));
-    setBusy(false);
-    await refresh();
-  };
+  /* ---- फारम ---- */
+  const form = (d: Draft, set: (nd: Draft) => void) => (
+    <div className="space-y-5">
+      <label className="flex items-center gap-3 text-sm font-medium text-slate-800">
+        <input type="checkbox" className="h-4 w-4" checked={d.multi} onChange={(e) => set({ ...d, multi: e.target.checked })} />
+        {tx("धेरै दिन (मिति दायरा)", "Multiple days (date range)")}
+      </label>
+      <p className="-mt-3 text-xs text-slate-500">{tx("सुरु मितिदेखि अन्त्य मितिसम्म (जस्तै हिउँदे बिदा)।", "Covers every day from start to end date, e.g. winter vacation.")}</p>
 
-  const actionsFor = (e: CalEvent): ItemAction[] => {
-    const base: ItemAction[] = [{ label: tx("हेर्नुहोस्", "View"), onClick: () => setViewId(viewId === e.id ? null : e.id) }];
-    if (!canEdit) return base;
-    return [
-      ...base,
-      {
-        label: tx("सम्पादन", "Edit"),
-        onClick: () =>
-          setForm({
-            id: e.id,
-            draft: { title: e.title, eventType: e.eventType, startDate: e.startDate, endDate: e.endDate ?? "", teachingOff: e.teachingOff, campusOpen: e.campusOpen, notes: "" },
-          }),
-      },
-      { label: tx("मेटाउनुहोस्", "Delete"), danger: true, onClick: () => void remove(e.id) },
-    ];
-  };
+      <div className="grid gap-4 sm:grid-cols-2">
+        <BsDateInput label={tx("BS मिति *", "BS date *")} value={d.startDate} onChange={(iso) => set({ ...d, startDate: iso })} />
+        {d.multi && <BsDateInput label={tx("अन्त्य मिति *", "End date *")} value={d.endDate} onChange={(iso) => set({ ...d, endDate: iso })} />}
+      </div>
+
+      <label className="block text-sm">
+        <span className="mb-1 block font-medium text-slate-800">{tx("विषय (Topic) *", "Topic name *")}</span>
+        <input className="field h-10 text-base sm:text-sm" placeholder={tx("जस्तै: वार्षिक खेलकुद, नतिजा वितरण दिवस", "e.g. Annual sports meet, Result distribution day")} value={d.title} onChange={(e) => set({ ...d, title: e.target.value })} />
+      </label>
+
+      <label className="block text-sm">
+        <span className="mb-1 block font-medium text-slate-800">{tx("विवरण", "Description")}</span>
+        <textarea className="field min-h-20 text-base sm:text-sm" placeholder={tx("यो कार्यक्रमको थप विवरण (वैकल्पिक)", "Optional notes about this event")} value={d.description} onChange={(e) => set({ ...d, description: e.target.value })} />
+      </label>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className={`${CARD} flex cursor-pointer items-start gap-3 p-4`}>
+          <input type="checkbox" className="mt-1 h-4 w-4" checked={d.holiday} onChange={(e) => set({ ...d, holiday: e.target.checked })} />
+          <span>
+            <span className="block text-sm font-semibold text-slate-900">{tx("बिदाको रूपमा चिन्ह लगाउनुहोस्", "Mark as holiday")}</span>
+            <span className="block text-xs text-slate-500">{tx("त्यस दिन पठनपाठन बन्द हुन्छ", "No teaching on this day")}</span>
+          </span>
+        </label>
+        <label className={`${CARD} flex cursor-pointer items-start gap-3 p-4`}>
+          <input type="checkbox" className="mt-1 h-4 w-4" checked={d.active} onChange={(e) => set({ ...d, active: e.target.checked })} />
+          <span>
+            <span className="block text-sm font-semibold text-slate-900">{tx("सक्रिय", "Active")}</span>
+            <span className="block text-xs text-slate-500">{tx("क्यालेन्डरमा देखिन्छ", "Visible on the calendar")}</span>
+          </span>
+        </label>
+        <label className={`${CARD} flex cursor-pointer items-start gap-3 p-4 sm:col-span-2`}>
+          <input type="checkbox" className="mt-1 h-4 w-4" checked={d.campusOpen} onChange={(e) => set({ ...d, campusOpen: e.target.checked })} />
+          <span>
+            <span className="block text-sm font-semibold text-slate-900">{tx("क्याम्पस कार्यालय खुला रहन्छ", "Campus office stays open")}</span>
+            <span className="block text-xs text-slate-500">{tx("पठनपाठन बन्द भए पनि कार्यालय खुला हुन सक्छ (जस्तै दशैं/तिहार)", "Office can stay open even when classes are off (e.g. Dashain/Tihar)")}</span>
+          </span>
+        </label>
+      </div>
+    </div>
+  );
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+      {/* शीर्षक */}
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold">{tx("क्याम्पस वार्षिक भित्तेपात्रो", "Campus annual calendar")}</h1>
-          <p className="text-sm text-slate-500">
-            {tx("क्याम्पसका कार्यक्रम, बिदा र विशेष दिन। सबै सदस्यले यहाँ देख्छन्।", "Campus events, holidays and special days. All members can see them.")}
-          </p>
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900">{tx("वार्षिक भित्तेपात्रो", "Academic Calendar Events")}</h1>
+          <p className="mt-1 text-sm text-slate-500">{tx("क्याम्पसका कार्यक्रम र बिदाहरू व्यवस्थित गर्नुहोस्।", "Manage school events and holidays.")}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button className={tab === "list" ? "btn text-sm" : "btn-ghost text-sm"} onClick={() => setTab("list")}>{tx("सूची", "List")}</button>
-          <button className={tab === "calendar" ? "btn text-sm" : "btn-ghost text-sm"} onClick={() => setTab("calendar")}>{tx("क्यालेन्डर", "Calendar")}</button>
-          {canEdit && <button className="btn-ghost text-sm" onClick={() => setShowSettings((v) => !v)}>{tx("साप्ताहिक बिदा सेटिङ", "Weekly holiday settings")}</button>}
-          {canEdit && <button className="btn-ghost text-sm" onClick={() => setShowTypes((v) => !v)}>{tx("प्रकारहरू", "Event types")}</button>}
-          {canEdit && !form && <button className="btn text-sm" onClick={() => setForm({ id: null, draft: blankDraft(typeNames[0] ?? "") })}>{tx("+ नयाँ कार्यक्रम", "+ New event")}</button>}
+        <div className="flex items-center gap-2">
+          <div className="inline-flex rounded-lg border border-slate-300 p-0.5 text-sm">
+            <button type="button" onClick={() => setView("list")} className={`rounded-md px-3 py-1.5 ${view === "list" ? "bg-brand text-white" : "text-slate-600"}`}>{tx("सूची", "List")}</button>
+            <button type="button" onClick={() => setView("calendar")} className={`rounded-md px-3 py-1.5 ${view === "calendar" ? "bg-brand text-white" : "text-slate-600"}`}>{tx("क्यालेन्डर", "Calendar")}</button>
+          </div>
+          {canEdit && (
+            <button type="button" onClick={() => setModal({ id: null, draft: blank() })} className="inline-flex h-10 sm:h-9 items-center gap-1.5 rounded-lg bg-brand px-4 text-sm font-semibold text-white shadow-sm hover:opacity-90">
+              <span aria-hidden="true">+</span>{tx("कार्यक्रम थप्नुहोस्", "Add Event")}
+            </button>
+          )}
         </div>
       </div>
 
-      {note && (
-        <p className={`rounded-lg border p-3 text-sm ${note.ok ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-red-300 bg-red-50 text-red-700"}`}>{note.text}</p>
-      )}
-
-      {/* साप्ताहिक बिदा सेटिङ (admin) */}
-      {canEdit && showSettings && (
-        <div className="card space-y-3">
-          <div className="font-semibold">{tx("कुन वार हप्ताको बिदा मान्ने?", "Which weekdays are holidays?")}</div>
-          <p className="text-xs text-slate-500">{tx("शनिबार पूर्वनिर्धारित बिदा हो। आइतबार सार्वजनिक बिदा मान्ने वा नमान्ने यहाँबाट छान्नुहोस्।", "Saturday is a holiday by default. Choose whether Sunday is a holiday here.")}</p>
-          <div className="flex flex-wrap gap-3">
-            {WEEK.map((w) => (
-              <label key={w.day} className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={weeklyOff.includes(w.day)}
-                  onChange={(e) => setWeeklyOff(e.target.checked ? [...weeklyOff, w.day] : weeklyOff.filter((d) => d !== w.day))}
-                />
-                {lang === "ne" ? w.ne : w.en}
-              </label>
-            ))}
-          </div>
-          <button className="btn text-sm" disabled={busy} onClick={() => void saveWeekly()}>{tx("सेभ गर्नुहोस्", "Save")}</button>
+      {view === "calendar" && (
+        <div className={`${CARD} p-4 sm:p-6`}>
+          <CalendarGrid events={calEvents} weeklyOff={weeklyOff} system={system} />
         </div>
       )}
 
-      {/* प्रकार व्यवस्थापन (admin) */}
-      {canEdit && showTypes && (
-        <div className="card space-y-3">
-          <div className="font-semibold">{tx("कार्यक्रमका प्रकारहरू", "Event types")} ({types.length})</div>
-          <div className="flex flex-wrap gap-2">
-            {types.map((t) => (
-              <span key={t.id} className="inline-flex items-center gap-2 rounded-full border border-slate-300 px-3 py-1 text-xs">
-                {t.name}
-                {t.isHoliday && <span className="text-amber-700">{tx("(बिदा)", "(holiday)")}</span>}
-                <button className="font-bold text-red-600" onClick={() => void removeType(t)}>×</button>
-              </span>
-            ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3">
-            <input className="field max-w-xs" placeholder={tx("नयाँ प्रकार", "New type")} value={newType} onChange={(e) => setNewType(e.target.value)} />
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={newTypeHoliday} onChange={(e) => setNewTypeHoliday(e.target.checked)} />
-              {tx("बिदा हो", "Is a holiday")}
+      {view === "list" && (
+        <>
+          {/* फिल्टर */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium text-slate-700">{tx("BS वर्ष", "BS Year")}</span>
+              <select className={`${SEL} w-full`} value={fYear} onChange={(e) => setFYear(e.target.value)}>
+                <option value="">{tx("सबै", "All")}</option>
+                {yearOptions.map((y) => <option key={y} value={y}>{y}</option>)}
+              </select>
             </label>
-            <button className="btn text-sm" disabled={busy} onClick={() => void addType()}>{tx("थप्नुहोस्", "Add")}</button>
-          </div>
-        </div>
-      )}
-
-      {/* थप्ने/सम्पादन फारम (admin) */}
-      {canEdit && form && (
-        <div className="card grid gap-3 sm:grid-cols-2">
-          <div className="sm:col-span-2 font-semibold">{form.id ? tx("कार्यक्रम सम्पादन", "Edit event") : tx("नयाँ कार्यक्रम", "New event")}</div>
-          <label className="block text-sm sm:col-span-2">
-            <span className="mb-1 block font-medium">{tx("कार्यक्रमको नाम *", "Event name *")}</span>
-            <input className="field" value={form.draft.title} onChange={(e) => setForm({ ...form, draft: { ...form.draft, title: e.target.value } })} />
-          </label>
-          <label className="block text-sm">
-            <span className="mb-1 block font-medium">{tx("प्रकार", "Type")}</span>
-            <select
-              className="field"
-              value={form.draft.eventType}
-              onChange={(e) => setForm({ ...form, draft: { ...form.draft, eventType: e.target.value, teachingOff: holidayOf(e.target.value) } })}
-            >
-              {typeNames.map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
-          </label>
-          <BsDateInput label={tx("सुरु मिति *", "Start date *")} value={form.draft.startDate} onChange={(iso) => setForm({ ...form, draft: { ...form.draft, startDate: iso } })} />
-          <BsDateInput label={tx("अन्तिम मिति", "End date")} optional value={form.draft.endDate} onChange={(iso) => setForm({ ...form, draft: { ...form.draft, endDate: iso } })} />
-          <div className="space-y-2 text-sm sm:col-span-2">
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={form.draft.teachingOff} onChange={(e) => setForm({ ...form, draft: { ...form.draft, teachingOff: e.target.checked } })} />
-              {tx("पठनपाठन बन्द (कक्षा हुँदैन)", "No teaching (classes off)")}
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium text-slate-700">{tx("BS महिना", "BS Month")}</span>
+              <select className={`${SEL} w-full`} value={fMonth} onChange={(e) => setFMonth(e.target.value)}>
+                <option value="">{tx("सबै", "All")}</option>
+                {BS_MONTHS.map((m, i) => <option key={m.en} value={i + 1}>{lang === "ne" ? m.ne : m.en}</option>)}
+              </select>
             </label>
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={form.draft.campusOpen} onChange={(e) => setForm({ ...form, draft: { ...form.draft, campusOpen: e.target.checked } })} />
-              {tx("क्याम्पस कार्यालय खुला रहन्छ", "Campus office stays open")}
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium text-slate-700">{tx("देखाउनुहोस्", "Show")}</span>
+              <select className={`${SEL} w-full`} value={fShow} onChange={(e) => setFShow(e.target.value as typeof fShow)}>
+                <option value="all">{tx("सबै", "All")}</option>
+                <option value="holiday">{tx("बिदा", "Holiday")}</option>
+                <option value="event">{tx("कार्यक्रम", "Event")}</option>
+                <option value="active">{tx("सक्रिय", "Active")}</option>
+                <option value="inactive">{tx("निष्क्रिय", "Inactive")}</option>
+              </select>
             </label>
           </div>
-          <label className="block text-sm sm:col-span-2">
-            <span className="mb-1 block font-medium">{tx("विवरण", "Description")}</span>
-            <input className="field" value={form.draft.notes} onChange={(e) => setForm({ ...form, draft: { ...form.draft, notes: e.target.value } })} />
-          </label>
-          <div className="flex gap-2 sm:col-span-2">
-            <button className="btn" disabled={busy} onClick={() => void save()}>{tx("सेभ गर्नुहोस्", "Save")}</button>
-            <button className="btn-ghost" onClick={() => setForm(null)}>{tx("रद्द", "Cancel")}</button>
+
+          {loading && <p className="text-sm text-slate-500">{tx("लोड हुँदैछ…", "Loading…")}</p>}
+
+          {/* डेस्कटप तालिका */}
+          <div className={`${CARD} hidden md:block overflow-x-auto`}>
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-brand text-left text-white">
+                  <th className="px-4 py-3 font-semibold">#</th>
+                  <th className="px-4 py-3 font-semibold">{tx("BS मिति", "BS Date")}</th>
+                  <th className="px-4 py-3 font-semibold">{tx("AD मिति", "AD Date")}</th>
+                  <th className="px-4 py-3 font-semibold">{tx("विषय", "Topic")}</th>
+                  <th className="px-4 py-3 font-semibold">{tx("विवरण", "Description")}</th>
+                  <th className="px-4 py-3 font-semibold">{tx("बिदा", "Holiday")}</th>
+                  <th className="px-4 py-3 font-semibold">{tx("स्थिति", "Status")}</th>
+                  <th className="px-4 py-3 text-right font-semibold">{tx("कार्य", "Actions")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((r, i) => (
+                  <tr key={r.id} onDoubleClick={() => openEdit(r)} className={`border-t border-slate-100 ${i % 2 ? "bg-slate-50/60" : "bg-white"} hover:bg-slate-100/70 cursor-pointer`}>
+                    <td className="px-4 py-3 text-slate-500">{i + 1}</td>
+                    <td className="px-4 py-3 font-semibold text-slate-900 whitespace-nowrap">{fmtRange(r)}</td>
+                    <td className="px-4 py-3 text-slate-600 whitespace-nowrap">{adLabel(r)}</td>
+                    <td className="px-4 py-3 text-slate-900">{r.title}</td>
+                    <td className="px-4 py-3 text-slate-600">{r.description || "—"}</td>
+                    <td className="px-4 py-3">
+                      {r.teachingOff ? <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-medium text-red-700">{tx("बिदा", "Holiday")}</span> : <span className="text-slate-400">—</span>}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${r.isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{r.isActive ? tx("सक्रिय", "Active") : tx("निष्क्रिय", "Inactive")}</span>
+                    </td>
+                    <td className="px-4 py-3">
+                      {canEdit && (
+                        <div className="flex justify-end gap-2">
+                          <button type="button" onClick={() => openEdit(r)} className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-white">{tx("सम्पादन", "Edit")}</button>
+                          <button type="button" disabled={busy} onClick={() => void toggleActive(r)} className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-white">{r.isActive ? tx("निष्क्रिय", "Deactivate") : tx("सक्रिय", "Activate")}</button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {!loading && visible.length === 0 && (
+                  <tr><td colSpan={8} className="px-4 py-8 text-center text-slate-500">{tx("कुनै कार्यक्रम भेटिएन।", "No events found.")}</td></tr>
+                )}
+              </tbody>
+            </table>
           </div>
-        </div>
-      )}
 
-      {loading && <p className="text-sm text-slate-500">{tx("लोड हुँदैछ…", "Loading…")}</p>}
-
-      {tab === "calendar" && <CalendarGrid events={events} weeklyOff={weeklyOff} system={system} />}
-
-      {tab === "list" && (
-        <div className="space-y-3">
-          {events.map((e) => (
-            <EntryRow
-              key={e.id}
-              title={`${e.title} · ${e.eventType}`}
-              archived={false}
-              actions={actionsFor(e)}
-            >
-              <div className="text-xs text-slate-500">
-                {displayDate(e.startDate, datePref)}
-                {e.endDate && e.endDate !== e.startDate && <> → {displayDate(e.endDate, datePref)}</>}
+          {/* मोबाइल कार्ड */}
+          <div className="space-y-3 md:hidden">
+            {visible.map((r) => (
+              <div key={r.id} className={`${CARD} p-4`}>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-slate-900">{r.title}</div>
+                    <div className="mt-0.5 text-xs text-slate-500">{fmtRange(r)} · {adLabel(r)}</div>
+                  </div>
+                  <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${r.isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{r.isActive ? tx("सक्रिय", "Active") : tx("निष्क्रिय", "Inactive")}</span>
+                </div>
+                {r.description && <p className="mt-2 text-sm text-slate-600">{r.description}</p>}
+                {canEdit && (
+                  <div className="mt-3 flex gap-2">
+                    <button type="button" onClick={() => openEdit(r)} className="h-10 flex-1 rounded-lg border border-slate-300 text-sm font-medium">{tx("सम्पादन", "Edit")}</button>
+                    <button type="button" disabled={busy} onClick={() => void toggleActive(r)} className="h-10 flex-1 rounded-lg border border-slate-300 text-sm font-medium">{r.isActive ? tx("निष्क्रिय", "Deactivate") : tx("सक्रिय", "Activate")}</button>
+                  </div>
+                )}
               </div>
-              {viewId === e.id && (
-                <dl className="grid gap-2 border-t border-slate-200 pt-3 text-sm sm:grid-cols-2">
-                  <div><dt className="text-xs text-slate-500">{tx("पठनपाठन", "Teaching")}</dt><dd>{e.teachingOff ? tx("बन्द", "Off") : tx("खुला", "On")}</dd></div>
-                  <div><dt className="text-xs text-slate-500">{tx("क्याम्पस कार्यालय", "Campus office")}</dt><dd>{e.campusOpen ? tx("खुला", "Open") : tx("बन्द", "Closed")}</dd></div>
-                </dl>
+            ))}
+            {!loading && visible.length === 0 && <p className="text-center text-sm text-slate-500">{tx("कुनै कार्यक्रम भेटिएन।", "No events found.")}</p>}
+          </div>
+        </>
+      )}
+
+      {/* थप्ने / सम्पादन modal */}
+      {modal && (
+        <RecordModal
+          open
+          startInEdit
+          title={modal.id ? tx("कार्यक्रम सम्पादन", "Edit Event") : tx("कार्यक्रम थप्नुहोस्", "Add Calendar Event")}
+          onClose={() => setModal(null)}
+          viewContent={<div />}
+          editContent={
+            <div className="space-y-6">
+              {form(modal.draft, (nd) => setModal({ ...modal, draft: nd }))}
+              {modal.id && (
+                <div className="border-t border-slate-200 pt-4">
+                  <button type="button" disabled={busy} onClick={() => modal.id && void remove(modal.id)} className="text-sm font-medium text-red-600 hover:underline">
+                    {tx("यो कार्यक्रम मेटाउनुहोस्", "Delete this event")}
+                  </button>
+                </div>
               )}
-            </EntryRow>
-          ))}
-          {!loading && events.length === 0 && (
-            <p className="text-sm text-slate-500">{canEdit ? tx("कुनै कार्यक्रम छैन। माथिको \"+ नयाँ कार्यक्रम\" बाट थप्नुहोस्।", "No events yet. Use \"+ New event\" above.") : tx("अहिलेसम्म कुनै कार्यक्रम राखिएको छैन।", "No events yet.")}</p>
-          )}
-        </div>
+            </div>
+          }
+          onSave={async () => {
+            const ok = await save();
+            if (ok) setModal(null);
+            return ok;
+          }}
+          onCancel={() => setModal(null)}
+        />
       )}
     </div>
   );

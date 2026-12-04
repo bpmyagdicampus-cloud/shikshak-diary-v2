@@ -52,12 +52,12 @@ export default function Dashboard() {
     (async () => {
       const [o, e, s] = await Promise.all([
         supabase.from("organizations").select("id,name,name_en,address,phone,email,website,established_on,logo_url").eq("id", orgId).maybeSingle(),
-        supabase.from("calendar_events").select("id,title,event_type,teaching_off,campus_open,start_date,end_date").eq("org_id", orgId).order("start_date"),
+        supabase.from("calendar_events").select("id,title,event_type,teaching_off,campus_open,start_date,end_date,is_active").eq("org_id", orgId).order("start_date"),
         supabase.from("campus_calendar_settings").select("weekly_off_days").eq("org_id", orgId).maybeSingle(),
       ]);
       setOrg((o.data as Org | null) ?? null);
       setEvents(
-        asRows<{ id: string; title: string; event_type: string; teaching_off: boolean; campus_open: boolean; start_date: string; end_date: string | null }>(e.data).map((x) => ({
+        asRows<{ id: string; title: string; event_type: string; teaching_off: boolean; campus_open: boolean; start_date: string; end_date: string | null; is_active: boolean }>(e.data).filter((x) => x.is_active).map((x) => ({
           id: x.id, title: x.title, eventType: x.event_type, teachingOff: x.teaching_off, campusOpen: x.campus_open,
           startDate: x.start_date, endDate: x.end_date,
         }))
