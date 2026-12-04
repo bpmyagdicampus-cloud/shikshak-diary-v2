@@ -172,7 +172,7 @@ export default function Shell() {
       </nav>
 
       {/* खुला पृष्ठहरूको tab पट्टी */}
-      <div className="hidden items-end gap-1 overflow-x-auto border-b border-slate-200 bg-slate-100 px-3 pt-2 md:flex">
+      <div className="flex items-end gap-1 overflow-x-auto no-scrollbar whitespace-nowrap border-b border-slate-200 bg-slate-100 px-3 pt-2">
         {tabs.map((t) => {
           const active = location.pathname === t.to;
           return (

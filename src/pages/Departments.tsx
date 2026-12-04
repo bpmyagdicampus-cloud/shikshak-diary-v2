@@ -4,7 +4,7 @@ import { useT } from "../lib/i18n";
 import { useAuthStore } from "../lib/store";
 import { asRows, writeOp } from "../lib/crud";
 import ItemMenu, { ArchivedToggle, type ItemAction } from "../components/ItemMenu";
-import EntryRow, { InlineEdit } from "../components/EntryRow";
+import { InlineEdit } from "../components/EntryRow";
 
 interface DeptRow {
   id: string;
@@ -208,92 +208,127 @@ export default function Departments() {
   const visibleDepts = depts.filter((d) => showArchived || !d.archived);
   const deptNameEn = (d: DeptRow) => pick(d.name, d.name_en);
 
+  const FIELD = "field h-10 sm:h-9 text-base sm:text-sm rounded-lg";
+  const CARD = "rounded-xl border border-slate-200 bg-white shadow-sm";
+  const BTN = "btn h-10 sm:h-9 w-full sm:w-auto sm:self-end inline-flex items-center justify-center gap-1.5 rounded-lg px-4";
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">{tx("विभाग र कार्यक्रम", "Departments & Programs")}</h1>
+    <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6 sm:space-y-8">
+      {/* शीर्षक */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-2">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900">{tx("विभाग र कार्यक्रम", "Departments & Programs")}</h1>
+          <p className="text-sm text-slate-500 mt-1">{tx("शैक्षिक विभाग र डिग्री कार्यक्रमहरू व्यवस्थित गर्नुहोस्।", "Organize academic departments and degree programs.")}</p>
+        </div>
         <ArchivedToggle value={showArchived} onChange={setShowArchived} />
       </div>
 
       {!orgId && <p className="text-sm text-slate-500">{tx("क्याम्पस छनोट गर्नुहोस्।", "Select a campus.")}</p>}
       {loadError && <p className="text-sm text-red-600">{loadError}</p>}
 
+      {/* नयाँ विभाग / कार्यक्रम फारम */}
       {orgId && (
-        <div className="grid gap-4 md:grid-cols-2">
-          <form onSubmit={createDept} className="card space-y-3">
-            <div className="font-semibold">{tx("नयाँ विभाग", "New department")}</div>
-            <input className="field" required placeholder={tx("विभागको नाम", "Department name")} value={newDeptName} onChange={(e) => setNewDeptName(e.target.value)} />
-            <button className="btn" disabled={busy}>{tx("थप्नुहोस्", "Add")}</button>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 items-stretch">
+          <form onSubmit={createDept} className={`${CARD} p-4 sm:p-6 flex flex-col justify-between gap-4`}>
+            <div className="space-y-3">
+              <h2 className="text-base font-semibold text-slate-800">{tx("नयाँ विभाग", "New department")}</h2>
+              <input className={FIELD} required placeholder={tx("विभागको नाम", "Department name")} value={newDeptName} onChange={(e) => setNewDeptName(e.target.value)} />
+            </div>
+            <button className={BTN} disabled={busy}>
+              <span aria-hidden="true">+</span>{tx("विभाग थप्नुहोस्", "Add Department")}
+            </button>
           </form>
 
-          <form onSubmit={createProg} className="card space-y-3">
-            <div className="font-semibold">{tx("नयाँ कार्यक्रम", "New program")}</div>
-            <select className="field" required value={newProgDept} onChange={(e) => setNewProgDept(e.target.value)}>
-              <option value="">{tx("विभाग छान्नुहोस्", "Select department")}</option>
-              {depts.filter((d) => !d.archived).map((d) => (
-                <option key={d.id} value={d.id}>{deptNameEn(d)}</option>
-              ))}
-            </select>
-            <input className="field" required placeholder={tx("कार्यक्रमको नाम", "Program name")} value={newProgName} onChange={(e) => setNewProgName(e.target.value)} />
-            <button className="btn" disabled={busy}>{tx("थप्नुहोस्", "Add")}</button>
+          <form onSubmit={createProg} className={`${CARD} p-4 sm:p-6 flex flex-col justify-between gap-4`}>
+            <div className="space-y-3">
+              <h2 className="text-base font-semibold text-slate-800">{tx("नयाँ कार्यक्रम", "New program")}</h2>
+              <select className={FIELD} required value={newProgDept} onChange={(e) => setNewProgDept(e.target.value)}>
+                <option value="">{tx("विभाग छान्नुहोस्", "Select department")}</option>
+                {depts.filter((d) => !d.archived).map((d) => (
+                  <option key={d.id} value={d.id}>{deptNameEn(d)}</option>
+                ))}
+              </select>
+              <input className={FIELD} required placeholder={tx("कार्यक्रमको नाम", "Program name")} value={newProgName} onChange={(e) => setNewProgName(e.target.value)} />
+            </div>
+            <button className={BTN} disabled={busy}>
+              <span aria-hidden="true">+</span>{tx("कार्यक्रम थप्नुहोस्", "Add Program")}
+            </button>
           </form>
         </div>
       )}
 
       {loading && <p className="text-sm text-slate-500">{tx("लोड हुँदैछ…", "Loading…")}</p>}
 
-      <div className="space-y-4">
+      {/* विभाग सूची */}
+      <div className="space-y-3 sm:space-y-4">
         {visibleDepts.map((d) => {
           const key = `dept:${d.id}`;
           const myProgs = progs.filter((p) => p.department_id === d.id && (showArchived || !p.archived));
+          const count = myProgs.length;
           return (
-            <EntryRow
-              key={d.id}
-              title={deptNameEn(d)}
-              archived={d.archived}
-              actions={actionsFor("dept", d.id, d.archived, d.name)}
-            >
+            <div key={d.id} className={`${CARD} p-4 sm:p-5 ${d.archived ? "opacity-60" : ""}`}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0 flex items-center gap-2">
+                  <h3 className="truncate text-base font-semibold text-slate-800">{deptNameEn(d)}</h3>
+                  {d.archived && <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs text-slate-600">{tx("निष्क्रिय", "Inactive")}</span>}
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-xs font-medium bg-slate-100 text-slate-600 px-2.5 py-0.5 rounded-full">
+                    {tx(`${count} कार्यक्रम`, `${count} ${count === 1 ? "program" : "programs"}`)}
+                  </span>
+                  <div className="min-w-[36px] min-h-[36px] flex items-center justify-center">
+                    <ItemMenu actions={actionsFor("dept", d.id, d.archived, d.name)} />
+                  </div>
+                </div>
+              </div>
+
               {viewKey === key && (
-                <dl className="grid gap-2 border-t border-slate-200 pt-3 text-sm sm:grid-cols-2">
-                  <div><dt className="text-xs text-slate-500">{tx("नेपाली नाम", "Nepali name")}</dt><dd>{d.name}</dd></div>
-                  <div><dt className="text-xs text-slate-500">{tx("कार्यक्रम संख्या", "Programs")}</dt><dd>{myProgs.length}</dd></div>
+                <dl className="mt-3 grid gap-2 border-t border-slate-100 pt-3 text-sm sm:grid-cols-2">
+                  <div><dt className="text-xs text-slate-500">{tx("नाम", "Name")}</dt><dd>{d.name}</dd></div>
+                  <div><dt className="text-xs text-slate-500">{tx("कार्यक्रम संख्या", "Programs")}</dt><dd>{count}</dd></div>
                 </dl>
               )}
 
               {edit?.kind === "dept" && edit.id === d.id && (
-                <InlineEdit onSave={() => void saveEdit()} onCancel={() => setEdit(null)} busy={busy}>
-                  <input className="field" value={editName} onChange={(e) => setEditName(e.target.value)} />
-                </InlineEdit>
+                <div className="mt-3 border-t border-slate-100 pt-3">
+                  <InlineEdit onSave={() => void saveEdit()} onCancel={() => setEdit(null)} busy={busy}>
+                    <input className={FIELD} value={editName} onChange={(e) => setEditName(e.target.value)} />
+                  </InlineEdit>
+                </div>
               )}
 
-              <div className="space-y-2 pl-3">
+              <div className="mt-3 pt-3 border-t border-slate-100 space-y-2">
                 {myProgs.map((p) => {
                   const pKey = `prog:${p.id}`;
                   return (
-                    <div key={p.id} className="space-y-2 rounded-lg border border-slate-200 p-3">
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="text-sm font-medium">
-                          {pick(p.name, p.name_en)}
-                          {p.archived && <span className="ml-2 rounded bg-slate-200 px-2 py-0.5 text-xs font-normal">{tx("निष्क्रिय", "Inactive")}</span>}
+                    <div key={p.id}>
+                      <div className={`flex items-center justify-between gap-3 bg-slate-50 hover:bg-slate-100/80 border border-slate-200/80 rounded-lg px-3.5 py-2.5 transition-colors ${p.archived ? "opacity-60" : ""}`}>
+                        <div className="min-w-0 flex items-center gap-2">
+                          <span className="truncate text-sm font-medium text-slate-800">{pick(p.name, null)}</span>
+                          {p.archived && <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs text-slate-600">{tx("निष्क्रिय", "Inactive")}</span>}
                         </div>
-                        <ItemMenu actions={actionsFor("prog", p.id, p.archived, p.name)} />
+                        <div className="min-w-[36px] min-h-[36px] flex items-center justify-center shrink-0">
+                          <ItemMenu actions={actionsFor("prog", p.id, p.archived, p.name)} />
+                        </div>
                       </div>
                       {viewKey === pKey && (
-                        <p className="text-xs text-slate-500">
+                        <p className="mt-1 px-1 text-xs text-slate-500">
                           {tx("विभाग", "Department")}: {deptNameEn(d)} · {tx("स्थिति", "Status")}: {p.archived ? tx("निष्क्रिय", "Inactive") : tx("सक्रिय", "Active")}
                         </p>
                       )}
                       {edit?.kind === "prog" && edit.id === p.id && (
-                        <InlineEdit onSave={() => void saveEdit()} onCancel={() => setEdit(null)} busy={busy}>
-                          <input className="field" value={editName} onChange={(e) => setEditName(e.target.value)} />
-                        </InlineEdit>
+                        <div className="mt-2">
+                          <InlineEdit onSave={() => void saveEdit()} onCancel={() => setEdit(null)} busy={busy}>
+                            <input className={FIELD} value={editName} onChange={(e) => setEditName(e.target.value)} />
+                          </InlineEdit>
+                        </div>
                       )}
                     </div>
                   );
                 })}
-                {myProgs.length === 0 && <p className="text-xs text-slate-500">{tx("कार्यक्रम छैन", "No programs")}</p>}
+                {count === 0 && <p className="text-xs text-slate-500 py-1">{tx("कार्यक्रम छैन", "No programs")}</p>}
               </div>
-            </EntryRow>
+            </div>
           );
         })}
       </div>
