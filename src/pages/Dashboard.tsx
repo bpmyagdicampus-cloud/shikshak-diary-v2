@@ -90,11 +90,11 @@ export default function Dashboard() {
             {org?.logo_url ? (
               <img src={org.logo_url} alt={campusName} className="h-full w-full object-contain" />
             ) : (
-              <span className="text-2xl font-bold text-brand">{initials}</span>
+              <span className="page-title text-brand">{initials}</span>
             )}
           </div>
           <div className="min-w-0 flex-1">
-            <h1 className="text-2xl font-bold text-slate-900">{campusName || tx("क्याम्पस छनोट गर्नुहोस्", "Select a campus")}</h1>
+            <h1 className="page-title">{campusName || tx("क्याम्पस छनोट गर्नुहोस्", "Select a campus")}</h1>
             <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-slate-600">
               {org?.address && <span>📍 {org.address}</span>}
               {org?.phone && <span>📞 {org.phone}</span>}
@@ -116,9 +116,9 @@ export default function Dashboard() {
         <div className="card flex items-center gap-4">
           <span className={`inline-block h-10 w-10 rounded-full ${status.cls}`} />
           <div>
-            <div className="text-xs text-slate-500">{tx("आजको स्थिति", "Today's status")}</div>
+            <div className="helper">{tx("आजको स्थिति", "Today's status")}</div>
             <div className="font-semibold">{lang === "ne" ? status.ne : status.en}</div>
-            {todayInfo.events.length > 0 && <div className="text-xs text-slate-500">{todayInfo.events.map((e) => e.title).join(", ")}</div>}
+            {todayInfo.events.length > 0 && <div className="helper">{todayInfo.events.map((e) => e.title).join(", ")}</div>}
           </div>
         </div>
         <div className="card md:col-span-2">
@@ -129,7 +129,7 @@ export default function Dashboard() {
               <li key={e.id} className="flex flex-wrap items-center gap-2">
                 <span className={`inline-block h-2.5 w-2.5 rounded-full ${e.teachingOff ? "bg-red-500" : "bg-blue-500"}`} />
                 <span className="font-medium">{e.title}</span>
-                <span className="text-xs text-slate-500">{displayDate(e.startDate, datePref)}{e.endDate && e.endDate !== e.startDate ? ` → ${displayDate(e.endDate, datePref)}` : ""}</span>
+                <span className="helper">{displayDate(e.startDate, datePref)}{e.endDate && e.endDate !== e.startDate ? ` → ${displayDate(e.endDate, datePref)}` : ""}</span>
               </li>
             ))}
           </ul>

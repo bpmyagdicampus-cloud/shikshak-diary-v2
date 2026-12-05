@@ -52,7 +52,7 @@ export default function DiaryEntryForm({ options, draft, onChange, onSubmit, onC
           ))}
         </select>
         {options.length === 0 && (
-          <p className="mt-1 text-xs text-slate-500">{tx("तपाईंलाई कुनै कक्षा-विषय तोकिएको छैन।", "No class-subjects are assigned to you.")}</p>
+          <p className="mt-1 helper">{tx("तपाईंलाई कुनै कक्षा-विषय तोकिएको छैन।", "No class-subjects are assigned to you.")}</p>
         )}
       </div>
 

@@ -251,7 +251,7 @@ export default function Classes() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">{tx("कक्षा र सेक्सन", "Classes & Sections")}</h1>
+        <h1 className="page-title">{tx("कक्षा र सेक्सन", "Classes & Sections")}</h1>
         <ArchivedToggle value={showArchived} onChange={setShowArchived} />
       </div>
 
@@ -286,9 +286,9 @@ export default function Classes() {
             <EntryRow key={c.id} title={pick(c.name, c.name_en)} archived={c.archived} actions={actionsFor("class", c.id, c.archived, c.name)}>
               {viewKey === key && (
                 <dl className="grid gap-2 border-t border-slate-200 pt-3 text-sm sm:grid-cols-2">
-                  <div><dt className="text-xs text-slate-500">{tx("विभाग", "Department")}</dt><dd>{deptLabel(c.department_id)}</dd></div>
-                  <div><dt className="text-xs text-slate-500">{tx("कार्यक्रम", "Program")}</dt><dd>{progLabel(c.program_id)}</dd></div>
-                  <div><dt className="text-xs text-slate-500">{tx("सेक्सन संख्या", "Sections")}</dt><dd>{mySections.length}</dd></div>
+                  <div><dt className="helper">{tx("विभाग", "Department")}</dt><dd>{deptLabel(c.department_id)}</dd></div>
+                  <div><dt className="helper">{tx("कार्यक्रम", "Program")}</dt><dd>{progLabel(c.program_id)}</dd></div>
+                  <div><dt className="helper">{tx("सेक्सन संख्या", "Sections")}</dt><dd>{mySections.length}</dd></div>
                 </dl>
               )}
 
@@ -311,7 +311,7 @@ export default function Classes() {
                         <ItemMenu actions={actionsFor("section", s.id, s.archived, s.name)} />
                       </div>
                       {viewKey === sKey && (
-                        <p className="text-xs text-slate-500">
+                        <p className="helper">
                           {tx("कक्षा", "Class")}: {c.name} · {tx("स्थिति", "Status")}: {s.archived ? tx("निष्क्रिय", "Inactive") : tx("सक्रिय", "Active")}
                         </p>
                       )}

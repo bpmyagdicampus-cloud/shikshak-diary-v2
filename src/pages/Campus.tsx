@@ -164,7 +164,7 @@ export default function Campus() {
   return (
     <div className="max-w-4xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">{tx("क्याम्पस प्रोफाइल", "Campus Profile")}</h1>
+        <h1 className="page-title">{tx("क्याम्पस प्रोफाइल", "Campus Profile")}</h1>
         {!editing && (
           <button className="btn" onClick={startEdit}>{tx("सम्पादन", "Edit")}</button>
         )}

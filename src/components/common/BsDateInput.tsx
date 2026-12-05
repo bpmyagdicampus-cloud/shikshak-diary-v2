@@ -69,7 +69,7 @@ export default function BsDateInput({ label, value, onChange, optional = false }
     <div>
       <div className="mb-1 text-sm font-medium">
         {label}
-        {optional && <span className="ml-1 text-xs text-slate-500">({tx("वैकल्पिक", "optional")})</span>}
+        {optional && <span className="ml-1 helper">({tx("वैकल्पिक", "optional")})</span>}
       </div>
       <div className="grid grid-cols-3 gap-2">
         <input
@@ -97,7 +97,7 @@ export default function BsDateInput({ label, value, onChange, optional = false }
         </select>
       </div>
       {optional && value && (
-        <button type="button" className="mt-1 text-xs text-slate-500 underline" onClick={() => { setParts(null); onChange(""); }}>
+        <button type="button" className="mt-1 helper underline" onClick={() => { setParts(null); onChange(""); }}>
           {tx("मिति हटाउनुहोस्", "Clear date")}
         </button>
       )}

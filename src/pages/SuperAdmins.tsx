@@ -47,7 +47,7 @@ export default function SuperAdmins() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Super admin · {rows.length}/5</h1>
+      <h1 className="page-title">Super admin · {rows.length}/5</h1>
       <form onSubmit={add} className="card flex flex-wrap gap-2">
         <input className="field max-w-sm" type="email" required placeholder={tx("इमेल", "Email")} value={email} onChange={(e) => setEmail(e.target.value)} />
         <button className="btn" disabled={rows.length >= 5}>{tx("थप्नुहोस्", "Add")}</button>
@@ -58,7 +58,7 @@ export default function SuperAdmins() {
           <div key={r.user_id} className="card flex items-center justify-between">
             <div>
               <div className="font-semibold">{r.profiles?.full_name || "—"}</div>
-              <div className="text-xs text-slate-500">{r.profiles?.email}</div>
+              <div className="helper">{r.profiles?.email}</div>
             </div>
             <button className="btn-ghost text-xs" onClick={() => void remove(r.user_id)}>{tx("हटाउनुहोस्", "Remove")}</button>
           </div>

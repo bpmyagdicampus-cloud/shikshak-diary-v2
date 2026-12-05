@@ -202,10 +202,10 @@ export default function CalendarGrid({ events, weeklyOff, system, onDayClick }: 
             viewContent={
               <div className="space-y-4">
                 <dl className="grid gap-3 sm:grid-cols-2">
-                  <div><dt className="text-xs text-slate-500">{tx("BS मिति", "BS date")}</dt><dd className="font-semibold">{bs[2]} {lang === "ne" ? bsName.ne : bsName.en} {bs[0]}</dd></div>
-                  <div><dt className="text-xs text-slate-500">{tx("AD मिति", "AD date")}</dt><dd className="font-semibold">{picked}</dd></div>
-                  <div><dt className="text-xs text-slate-500">{tx("बार", "Weekday")}</dt><dd>{dt.toLocaleDateString(lang === "ne" ? "ne-NP" : "en-US", { weekday: "long" })}</dd></div>
-                  <div><dt className="text-xs text-slate-500">{tx("तिथी", "Tithi")}</dt><dd>{tithiName(picked, lang)}</dd></div>
+                  <div><dt className="helper">{tx("BS मिति", "BS date")}</dt><dd className="font-semibold">{bs[2]} {lang === "ne" ? bsName.ne : bsName.en} {bs[0]}</dd></div>
+                  <div><dt className="helper">{tx("AD मिति", "AD date")}</dt><dd className="font-semibold">{picked}</dd></div>
+                  <div><dt className="helper">{tx("बार", "Weekday")}</dt><dd>{dt.toLocaleDateString(lang === "ne" ? "ne-NP" : "en-US", { weekday: "long" })}</dd></div>
+                  <div><dt className="helper">{tx("तिथी", "Tithi")}</dt><dd>{tithiName(picked, lang)}</dd></div>
                 </dl>
                 <div>
                   <div className="mb-2 text-sm font-semibold">{tx("कार्यक्रम", "Events")}</div>
@@ -214,7 +214,7 @@ export default function CalendarGrid({ events, weeklyOff, system, onDayClick }: 
                     {info.events.map((e) => (
                       <li key={e.id} className="rounded-lg border border-slate-200 p-3">
                         <div className="font-medium">{e.title}</div>
-                        <div className="text-xs text-slate-500">
+                        <div className="helper">
                           {e.eventType} · {e.teachingOff ? tx("पठनपाठन बन्द", "No teaching") : tx("पठनपाठन चालू", "Teaching on")} · {e.campusOpen ? tx("कार्यालय खुला", "Office open") : tx("कार्यालय बन्द", "Office closed")}
                         </div>
                       </li>
@@ -227,7 +227,7 @@ export default function CalendarGrid({ events, weeklyOff, system, onDayClick }: 
         );
       })()}
 
-      <p className="text-xs text-slate-500">
+      <p className="helper">
         {system === "bs"
           ? tx("ठूलो अङ्क: BS गते · सानो अङ्क: AD गते", "Large: BS day · Small: AD day")
           : tx("ठूलो अङ्क: AD गते · सानो अङ्क: BS गते", "Large: AD day · Small: BS day")}

@@ -217,7 +217,7 @@ export default function AcademicYears() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">{tx("शैक्षिक वर्ष", "Academic years")}</h1>
+        <h1 className="page-title">{tx("शैक्षिक वर्ष", "Academic years")}</h1>
         <ArchivedToggle value={showArchived} onChange={setShowArchived} />
       </div>
 
@@ -233,7 +233,7 @@ export default function AcademicYears() {
             <label className="block max-w-xs text-sm">
               <span className="mb-1 block font-medium">{tx("BS वर्ष (जस्तै 2083)", "BS year (e.g. 2083)")}</span>
               <input className="field" type="number" min={2000} max={2099} value={bsYear} onChange={(e) => setBsYear(Number(e.target.value))} />
-              <span className="mt-1 block text-xs text-slate-500">{tx("सुरु", "Starts")}: {startMonth}/1</span>
+              <span className="mt-1 block helper">{tx("सुरु", "Starts")}: {startMonth}/1</span>
             </label>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
@@ -258,10 +258,10 @@ export default function AcademicYears() {
           >
             {viewId === y.id && (
               <dl className="grid gap-2 border-t border-slate-200 pt-3 text-sm sm:grid-cols-2">
-                <div><dt className="text-xs text-slate-500">{tx("सुरु मिति", "Start date")}</dt><dd>{displayDate(y.start_date, datePref)}</dd></div>
-                <div><dt className="text-xs text-slate-500">{tx("अन्त्य मिति", "End date")}</dt><dd>{displayDate(y.end_date, datePref)}</dd></div>
-                <div><dt className="text-xs text-slate-500">{tx("मिति प्रणाली", "Calendar")}</dt><dd>{y.calendar_system.toUpperCase()}</dd></div>
-                <div><dt className="text-xs text-slate-500">{tx("स्थिति", "Status")}</dt><dd>{y.archived ? tx("निष्क्रिय", "Inactive") : y.is_active ? tx("सक्रिय", "Active") : tx("सक्रिय छैन", "Not active")}</dd></div>
+                <div><dt className="helper">{tx("सुरु मिति", "Start date")}</dt><dd>{displayDate(y.start_date, datePref)}</dd></div>
+                <div><dt className="helper">{tx("अन्त्य मिति", "End date")}</dt><dd>{displayDate(y.end_date, datePref)}</dd></div>
+                <div><dt className="helper">{tx("मिति प्रणाली", "Calendar")}</dt><dd>{y.calendar_system.toUpperCase()}</dd></div>
+                <div><dt className="helper">{tx("स्थिति", "Status")}</dt><dd>{y.archived ? tx("निष्क्रिय", "Inactive") : y.is_active ? tx("सक्रिय", "Active") : tx("सक्रिय छैन", "Not active")}</dd></div>
               </dl>
             )}
 

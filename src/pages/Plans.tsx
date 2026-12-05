@@ -37,7 +37,7 @@ interface PendingUnit { id: string; title: string; unit_no: number }
 /* समान spacing र कार्ड शैली */
 const CARD = "rounded-xl border border-slate-200 bg-white p-5 shadow-sm";
 const LABEL = "mb-1 block text-sm font-medium text-slate-700";
-const SECTION_TITLE = "text-lg font-semibold text-slate-900";
+const SECTION_TITLE = "section-title";
 const CHIP = "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium";
 
 export default function Plans() {
@@ -298,7 +298,7 @@ export default function Plans() {
   const Stat = ({ label, value, sub }: { label: string; value: ReactNode; sub?: string }) => (
     <div className={CARD}>
       <div className="text-sm text-slate-500">{label}</div>
-      <div className="mt-1 text-2xl font-bold text-slate-900">{value}</div>
+      <div className="mt-1 page-title">{value}</div>
       {sub && <div className="mt-1 text-sm text-slate-500">{sub}</div>}
     </div>
   );
@@ -382,7 +382,7 @@ export default function Plans() {
     <div className="mx-auto max-w-5xl space-y-6">
       {/* शीर्षक र tab */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-bold text-slate-900">{tx("शिक्षण योजना", "Teaching plans")}</h1>
+        <h1 className="page-title">{tx("शिक्षण योजना", "Teaching plans")}</h1>
         <div className="flex flex-wrap gap-2">
           {tabBtn("units", tx("एकाइ योजना", "Unit plans"))}
           {tabBtn("lessons", tx("दैनिक पाठ योजना", "Daily lesson plans"))}

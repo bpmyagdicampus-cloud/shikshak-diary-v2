@@ -136,7 +136,7 @@ export default function Diary() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">{tx("दैनिक डायरी", "Daily diary")}</h1>
+        <h1 className="page-title">{tx("दैनिक डायरी", "Daily diary")}</h1>
         <p className="text-sm text-slate-500">
           {tx(`आजदेखि ७ दिनभित्रका प्रविष्टि मात्र सम्पादन वा मेटाउन सकिन्छ।`, `You can edit or delete entries from the last 7 days only.`)}
         </p>
@@ -176,10 +176,10 @@ export default function Diary() {
           >
             {viewId === e.id && (
               <dl className="grid gap-2 border-t border-slate-200 pt-3 text-sm sm:grid-cols-2">
-                <div><dt className="text-xs text-slate-500">{tx("एकाइ", "Unit")}</dt><dd>{e.unit || "—"}</dd></div>
-                <div><dt className="text-xs text-slate-500">{tx("शीर्षक", "Topic")}</dt><dd>{e.topic || "—"}</dd></div>
-                <div><dt className="text-xs text-slate-500">{tx("उपस्थित / अनुपस्थित", "Present / Absent")}</dt><dd>{e.presentCount} / {e.absentCount} ({tx("कुल", "Total")}: {e.totalStudents})</dd></div>
-                <div><dt className="text-xs text-slate-500">{tx("टिप्पणी", "Remarks")}</dt><dd>{e.remarks || "—"}</dd></div>
+                <div><dt className="helper">{tx("एकाइ", "Unit")}</dt><dd>{e.unit || "—"}</dd></div>
+                <div><dt className="helper">{tx("शीर्षक", "Topic")}</dt><dd>{e.topic || "—"}</dd></div>
+                <div><dt className="helper">{tx("उपस्थित / अनुपस्थित", "Present / Absent")}</dt><dd>{e.presentCount} / {e.absentCount} ({tx("कुल", "Total")}: {e.totalStudents})</dd></div>
+                <div><dt className="helper">{tx("टिप्पणी", "Remarks")}</dt><dd>{e.remarks || "—"}</dd></div>
                 {!isEditable(e.entryDate) && (
                   <div className="sm:col-span-2 text-xs text-amber-700">{tx("सम्पादन अवधि (७ दिन) सकियो।", "The 7-day edit window has passed.")}</div>
                 )}

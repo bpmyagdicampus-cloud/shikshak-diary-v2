@@ -155,7 +155,7 @@ export default function Account() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <h1 className="text-2xl font-bold text-slate-900">{tx("मेरो खाता", "My account")}</h1>
+      <h1 className="page-title">{tx("मेरो खाता", "My account")}</h1>
 
       {/* प्रोफाइल हेडर: फोटो + नाम */}
       <section className={`${CARD} flex flex-wrap items-center gap-5`}>
@@ -163,13 +163,13 @@ export default function Account() {
           {avatar ? (
             <img src={avatar} alt={fullName} className="h-full w-full object-cover" />
           ) : (
-            <div className="flex h-full w-full items-center justify-center text-2xl font-bold text-brand">{initials || "?"}</div>
+            <div className="flex h-full w-full items-center justify-center page-title text-brand">{initials || "?"}</div>
           )}
         </div>
         <div className="min-w-0 flex-1">
           <div className="text-xl font-semibold text-slate-900">{fullName || profile?.email}</div>
           <div className="text-sm text-slate-500">{profile?.email}</div>
-          {roleLine && <div className="mt-1 text-xs text-slate-500">{roleLine}</div>}
+          {roleLine && <div className="mt-1 helper">{roleLine}</div>}
           <div className="mt-3 flex flex-wrap gap-2">
             <label className="cursor-pointer rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium hover:bg-slate-50">
               {tx("फोटो बदल्नुहोस्", "Change photo")}
@@ -182,7 +182,7 @@ export default function Account() {
 
       {/* व्यक्तिगत विवरण */}
       <form onSubmit={saveDetails} className={`${CARD} space-y-5`}>
-        <div className="text-lg font-semibold text-slate-900">{tx("व्यक्तिगत विवरण", "Personal details")}</div>
+        <div className="section-title">{tx("व्यक्तिगत विवरण", "Personal details")}</div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
             <div className={LABEL}>{tx("पूरा नाम *", "Full name *")}</div>
@@ -221,7 +221,7 @@ export default function Account() {
 
       {/* पासवर्ड */}
       <form onSubmit={changePassword} className={`${CARD} space-y-4`}>
-        <div className="text-lg font-semibold text-slate-900">{tx("पासवर्ड परिवर्तन", "Change password")}</div>
+        <div className="section-title">{tx("पासवर्ड परिवर्तन", "Change password")}</div>
         {forced && (
           <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
             {tx("तपाईंको पासवर्ड रिसेट गरिएको छ। अगाडि बढ्न नयाँ पासवर्ड सेट गर्नुहोस्।", "Your password was reset. Set a new password to continue.")}

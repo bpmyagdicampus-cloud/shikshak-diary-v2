@@ -187,7 +187,7 @@ export default function AnnualCalendar() {
         <input type="checkbox" className="h-4 w-4" checked={d.multi} onChange={(e) => set({ ...d, multi: e.target.checked })} />
         {tx("धेरै दिन (मिति दायरा)", "Multiple days (date range)")}
       </label>
-      <p className="-mt-3 text-xs text-slate-500">{tx("सुरु मितिदेखि अन्त्य मितिसम्म (जस्तै हिउँदे बिदा)।", "Covers every day from start to end date, e.g. winter vacation.")}</p>
+      <p className="-mt-3 helper">{tx("सुरु मितिदेखि अन्त्य मितिसम्म (जस्तै हिउँदे बिदा)।", "Covers every day from start to end date, e.g. winter vacation.")}</p>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <BsDateInput label={tx("BS मिति *", "BS date *")} value={d.startDate} onChange={(iso) => set({ ...d, startDate: iso })} />
@@ -209,21 +209,21 @@ export default function AnnualCalendar() {
           <input type="checkbox" className="mt-1 h-4 w-4" checked={d.holiday} onChange={(e) => set({ ...d, holiday: e.target.checked })} />
           <span>
             <span className="block text-sm font-semibold text-slate-900">{tx("बिदाको रूपमा चिन्ह लगाउनुहोस्", "Mark as holiday")}</span>
-            <span className="block text-xs text-slate-500">{tx("त्यस दिन पठनपाठन बन्द हुन्छ", "No teaching on this day")}</span>
+            <span className="block helper">{tx("त्यस दिन पठनपाठन बन्द हुन्छ", "No teaching on this day")}</span>
           </span>
         </label>
         <label className={`${CARD} flex cursor-pointer items-start gap-3 p-4`}>
           <input type="checkbox" className="mt-1 h-4 w-4" checked={d.active} onChange={(e) => set({ ...d, active: e.target.checked })} />
           <span>
             <span className="block text-sm font-semibold text-slate-900">{tx("सक्रिय", "Active")}</span>
-            <span className="block text-xs text-slate-500">{tx("क्यालेन्डरमा देखिन्छ", "Visible on the calendar")}</span>
+            <span className="block helper">{tx("क्यालेन्डरमा देखिन्छ", "Visible on the calendar")}</span>
           </span>
         </label>
         <label className={`${CARD} flex cursor-pointer items-start gap-3 p-4 sm:col-span-2`}>
           <input type="checkbox" className="mt-1 h-4 w-4" checked={d.campusOpen} onChange={(e) => set({ ...d, campusOpen: e.target.checked })} />
           <span>
             <span className="block text-sm font-semibold text-slate-900">{tx("क्याम्पस कार्यालय खुला रहन्छ", "Campus office stays open")}</span>
-            <span className="block text-xs text-slate-500">{tx("पठनपाठन बन्द भए पनि कार्यालय खुला हुन सक्छ (जस्तै दशैं/तिहार)", "Office can stay open even when classes are off (e.g. Dashain/Tihar)")}</span>
+            <span className="block helper">{tx("पठनपाठन बन्द भए पनि कार्यालय खुला हुन सक्छ (जस्तै दशैं/तिहार)", "Office can stay open even when classes are off (e.g. Dashain/Tihar)")}</span>
           </span>
         </label>
       </div>
@@ -235,7 +235,7 @@ export default function AnnualCalendar() {
       {/* शीर्षक */}
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900">{tx("वार्षिक भित्तेपात्रो", "Academic Calendar Events")}</h1>
+          <h1 className="page-title">{tx("वार्षिक भित्तेपात्रो", "Academic Calendar Events")}</h1>
           <p className="mt-1 text-sm text-slate-500">{tx("क्याम्पसका कार्यक्रम र बिदाहरू व्यवस्थित गर्नुहोस्।", "Manage school events and holidays.")}</p>
         </div>
         <div className="flex items-center gap-2">
@@ -294,31 +294,31 @@ export default function AnnualCalendar() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-brand text-left text-white">
-                  <th className="px-4 py-3 font-semibold">#</th>
-                  <th className="px-4 py-3 font-semibold">{tx("BS मिति", "BS Date")}</th>
-                  <th className="px-4 py-3 font-semibold">{tx("AD मिति", "AD Date")}</th>
-                  <th className="px-4 py-3 font-semibold">{tx("विषय", "Topic")}</th>
-                  <th className="px-4 py-3 font-semibold">{tx("विवरण", "Description")}</th>
-                  <th className="px-4 py-3 font-semibold">{tx("बिदा", "Holiday")}</th>
-                  <th className="px-4 py-3 font-semibold">{tx("स्थिति", "Status")}</th>
-                  <th className="px-4 py-3 text-right font-semibold">{tx("कार्य", "Actions")}</th>
+                  <th className="px-3 py-2 font-semibold">#</th>
+                  <th className="px-3 py-2 font-semibold">{tx("BS मिति", "BS Date")}</th>
+                  <th className="px-3 py-2 font-semibold">{tx("AD मिति", "AD Date")}</th>
+                  <th className="px-3 py-2 font-semibold">{tx("विषय", "Topic")}</th>
+                  <th className="px-3 py-2 font-semibold">{tx("विवरण", "Description")}</th>
+                  <th className="px-3 py-2 font-semibold">{tx("बिदा", "Holiday")}</th>
+                  <th className="px-3 py-2 font-semibold">{tx("स्थिति", "Status")}</th>
+                  <th className="px-3 py-2 text-right font-semibold">{tx("कार्य", "Actions")}</th>
                 </tr>
               </thead>
               <tbody>
                 {visible.map((r, i) => (
                   <tr key={r.id} onDoubleClick={() => openEdit(r)} className={`border-t border-slate-100 ${i % 2 ? "bg-slate-50/60" : "bg-white"} hover:bg-slate-100/70 cursor-pointer`}>
-                    <td className="px-4 py-3 text-slate-500">{i + 1}</td>
-                    <td className="px-4 py-3 font-semibold text-slate-900 whitespace-nowrap">{fmtRange(r)}</td>
-                    <td className="px-4 py-3 text-slate-600 whitespace-nowrap">{adLabel(r)}</td>
-                    <td className="px-4 py-3 text-slate-900">{r.title}</td>
-                    <td className="px-4 py-3 text-slate-600">{r.description || "—"}</td>
-                    <td className="px-4 py-3">
+                    <td className="px-3 py-2 text-slate-500">{i + 1}</td>
+                    <td className="px-3 py-2 font-semibold text-slate-900 whitespace-nowrap">{fmtRange(r)}</td>
+                    <td className="px-3 py-2 text-slate-600 whitespace-nowrap">{adLabel(r)}</td>
+                    <td className="px-3 py-2 text-slate-900">{r.title}</td>
+                    <td className="px-3 py-2 text-slate-600">{r.description || "—"}</td>
+                    <td className="px-3 py-2">
                       {r.teachingOff ? <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-medium text-red-700">{tx("बिदा", "Holiday")}</span> : <span className="text-slate-400">—</span>}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-3 py-2">
                       <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${r.isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{r.isActive ? tx("सक्रिय", "Active") : tx("निष्क्रिय", "Inactive")}</span>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-3 py-2">
                       {canEdit && (
                         <div className="flex justify-end gap-2">
                           <button type="button" onClick={() => openEdit(r)} className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-white">{tx("सम्पादन", "Edit")}</button>
@@ -342,7 +342,7 @@ export default function AnnualCalendar() {
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="text-sm font-semibold text-slate-900">{r.title}</div>
-                    <div className="mt-0.5 text-xs text-slate-500">{fmtRange(r)} · {adLabel(r)}</div>
+                    <div className="mt-0.5 helper">{fmtRange(r)} · {adLabel(r)}</div>
                   </div>
                   <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${r.isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{r.isActive ? tx("सक्रिय", "Active") : tx("निष्क्रिय", "Inactive")}</span>
                 </div>

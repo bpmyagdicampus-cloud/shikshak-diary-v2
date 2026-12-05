@@ -217,7 +217,7 @@ export default function Departments() {
       {/* शीर्षक */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-2">
         <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900">{tx("विभाग र कार्यक्रम", "Departments & Programs")}</h1>
+          <h1 className="page-title">{tx("विभाग र कार्यक्रम", "Departments & Programs")}</h1>
           <p className="text-sm text-slate-500 mt-1">{tx("शैक्षिक विभाग र डिग्री कार्यक्रमहरू व्यवस्थित गर्नुहोस्।", "Organize academic departments and degree programs.")}</p>
         </div>
         <ArchivedToggle value={showArchived} onChange={setShowArchived} />
@@ -231,7 +231,7 @@ export default function Departments() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 items-stretch">
           <form onSubmit={createDept} className={`${CARD} p-4 sm:p-6 flex flex-col justify-between gap-4`}>
             <div className="space-y-3">
-              <h2 className="text-base font-semibold text-slate-800">{tx("नयाँ विभाग", "New department")}</h2>
+              <h2 className="card-title">{tx("नयाँ विभाग", "New department")}</h2>
               <input className={FIELD} required placeholder={tx("विभागको नाम", "Department name")} value={newDeptName} onChange={(e) => setNewDeptName(e.target.value)} />
             </div>
             <button className={BTN} disabled={busy}>
@@ -241,7 +241,7 @@ export default function Departments() {
 
           <form onSubmit={createProg} className={`${CARD} p-4 sm:p-6 flex flex-col justify-between gap-4`}>
             <div className="space-y-3">
-              <h2 className="text-base font-semibold text-slate-800">{tx("नयाँ कार्यक्रम", "New program")}</h2>
+              <h2 className="card-title">{tx("नयाँ कार्यक्रम", "New program")}</h2>
               <select className={FIELD} required value={newProgDept} onChange={(e) => setNewProgDept(e.target.value)}>
                 <option value="">{tx("विभाग छान्नुहोस्", "Select department")}</option>
                 {depts.filter((d) => !d.archived).map((d) => (
@@ -269,7 +269,7 @@ export default function Departments() {
             <div key={d.id} className={`${CARD} p-4 sm:p-5 ${d.archived ? "opacity-60" : ""}`}>
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0 flex items-center gap-2">
-                  <h3 className="truncate text-base font-semibold text-slate-800">{deptNameEn(d)}</h3>
+                  <h3 className="truncate card-title">{deptNameEn(d)}</h3>
                   {d.archived && <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs text-slate-600">{tx("निष्क्रिय", "Inactive")}</span>}
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -284,8 +284,8 @@ export default function Departments() {
 
               {viewKey === key && (
                 <dl className="mt-3 grid gap-2 border-t border-slate-100 pt-3 text-sm sm:grid-cols-2">
-                  <div><dt className="text-xs text-slate-500">{tx("नाम", "Name")}</dt><dd>{d.name}</dd></div>
-                  <div><dt className="text-xs text-slate-500">{tx("कार्यक्रम संख्या", "Programs")}</dt><dd>{count}</dd></div>
+                  <div><dt className="helper">{tx("नाम", "Name")}</dt><dd>{d.name}</dd></div>
+                  <div><dt className="helper">{tx("कार्यक्रम संख्या", "Programs")}</dt><dd>{count}</dd></div>
                 </dl>
               )}
 
@@ -312,7 +312,7 @@ export default function Departments() {
                         </div>
                       </div>
                       {viewKey === pKey && (
-                        <p className="mt-1 px-1 text-xs text-slate-500">
+                        <p className="mt-1 px-1 helper">
                           {tx("विभाग", "Department")}: {deptNameEn(d)} · {tx("स्थिति", "Status")}: {p.archived ? tx("निष्क्रिय", "Inactive") : tx("सक्रिय", "Active")}
                         </p>
                       )}
@@ -326,7 +326,7 @@ export default function Departments() {
                     </div>
                   );
                 })}
-                {count === 0 && <p className="text-xs text-slate-500 py-1">{tx("कार्यक्रम छैन", "No programs")}</p>}
+                {count === 0 && <p className="helper py-1">{tx("कार्यक्रम छैन", "No programs")}</p>}
               </div>
             </div>
           );

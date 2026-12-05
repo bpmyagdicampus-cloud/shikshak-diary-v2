@@ -344,7 +344,7 @@ export default function Students() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">{tx("Students", "विद्यार्थी")}</h1>
+          <h1 className="page-title">{tx("Students", "विद्यार्थी")}</h1>
           <p className="text-sm text-slate-500">
             {tx("प्रत्येक विद्यार्थीको फरक ID हुन्छ। एक-एक गरी थप्नुहोस्, वा Excel फाइल import गर्नुहोस्।", "Each student has a unique ID. Add one by one, or import an Excel file.")}
           </p>
@@ -423,7 +423,7 @@ export default function Students() {
       <div className="space-y-3">
         {visible.map((s) => (
           <EntryRow key={s.id} title={`${s.code} · ${s.name}`} archived={!s.active} actions={actionsFor(s)}>
-            <div className="flex flex-wrap gap-2 text-xs text-slate-500">
+            <div className="flex flex-wrap gap-2 helper">
               {s.classLabel && <span className="rounded bg-slate-100 px-2 py-0.5">{s.classLabel}{s.sectionLabel ? ` · ${s.sectionLabel}` : ""}</span>}
               {s.roll && <span>{tx("रोल", "Roll")}: {s.roll}</span>}
               {s.isSqcRep && <span className="rounded bg-emerald-100 px-2 py-0.5 text-emerald-800">{tx("SQC प्रतिनिधि", "SQC representative")}</span>}
@@ -432,10 +432,10 @@ export default function Students() {
             </div>
             {viewId === s.id && (
               <dl className="grid gap-2 border-t border-slate-200 pt-3 text-sm sm:grid-cols-2">
-                <div><dt className="text-xs text-slate-500">{tx("ठेगाना", "Address")}</dt><dd>{s.address || "—"}</dd></div>
-                <div><dt className="text-xs text-slate-500">{tx("फोन", "Phone")}</dt><dd>{s.phone || "—"}</dd></div>
-                <div><dt className="text-xs text-slate-500">{tx("अभिभावक", "Guardian")}</dt><dd>{s.guardianName || "—"}</dd></div>
-                <div><dt className="text-xs text-slate-500">{tx("अभिभावकको फोन", "Guardian phone")}</dt><dd>{s.guardianPhone || "—"}</dd></div>
+                <div><dt className="helper">{tx("ठेगाना", "Address")}</dt><dd>{s.address || "—"}</dd></div>
+                <div><dt className="helper">{tx("फोन", "Phone")}</dt><dd>{s.phone || "—"}</dd></div>
+                <div><dt className="helper">{tx("अभिभावक", "Guardian")}</dt><dd>{s.guardianName || "—"}</dd></div>
+                <div><dt className="helper">{tx("अभिभावकको फोन", "Guardian phone")}</dt><dd>{s.guardianPhone || "—"}</dd></div>
               </dl>
             )}
             {editId === s.id && (

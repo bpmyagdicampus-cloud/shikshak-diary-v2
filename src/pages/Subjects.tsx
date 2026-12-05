@@ -235,7 +235,7 @@ export default function Subjects() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">{tx("विषय", "Subjects")}</h1>
+      <h1 className="page-title">{tx("विषय", "Subjects")}</h1>
 
       {!orgId && <p className="text-sm text-slate-500">{tx("क्याम्पस छनोट गर्नुहोस्।", "Select a campus.")}</p>}
       {orgId && !academicYearId && (
@@ -248,7 +248,7 @@ export default function Subjects() {
 
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">{tx("यो वर्षका कक्षा-विषय", "Class-subjects this year")}</h2>
+          <h2 className="section-title">{tx("यो वर्षका कक्षा-विषय", "Class-subjects this year")}</h2>
           <ArchivedToggle value={showArchived} onChange={setShowArchived} />
         </div>
 
@@ -269,7 +269,7 @@ export default function Subjects() {
                       <span className="ml-2 rounded bg-slate-200 px-2 py-0.5 text-xs">{tx("निष्क्रिय", "Inactive")}</span>
                     )}
                   </div>
-                  <div className="text-xs text-slate-500">
+                  <div className="helper">
                     {pick(row.className, row.classNameEn)} · {tx("शिक्षक", "Teacher")}: {row.teacherName} · LH: {row.totalLh}
                   </div>
                 </div>
@@ -278,12 +278,12 @@ export default function Subjects() {
 
               {viewId === row.id && (
                 <dl className="grid gap-2 border-t border-slate-200 pt-3 text-sm sm:grid-cols-2">
-                  <div><dt className="text-xs text-slate-500">{tx("विषय", "Subject")}</dt><dd>{pick(row.subjectName, row.subjectNameEn)}</dd></div>
-                  <div><dt className="text-xs text-slate-500">{tx("कोड", "Code")}</dt><dd>{row.subjectCode ?? "—"}</dd></div>
-                  <div><dt className="text-xs text-slate-500">{tx("कक्षा", "Class")}</dt><dd>{pick(row.className, row.classNameEn)}</dd></div>
-                  <div><dt className="text-xs text-slate-500">{tx("शिक्षक", "Teacher")}</dt><dd>{row.teacherName}</dd></div>
-                  <div><dt className="text-xs text-slate-500">{tx("कुल LH", "Total LH")}</dt><dd>{row.totalLh}</dd></div>
-                  <div><dt className="text-xs text-slate-500">{tx("स्थिति", "Status")}</dt><dd>{row.archived ? tx("निष्क्रिय", "Inactive") : tx("सक्रिय", "Active")}</dd></div>
+                  <div><dt className="helper">{tx("विषय", "Subject")}</dt><dd>{pick(row.subjectName, row.subjectNameEn)}</dd></div>
+                  <div><dt className="helper">{tx("कोड", "Code")}</dt><dd>{row.subjectCode ?? "—"}</dd></div>
+                  <div><dt className="helper">{tx("कक्षा", "Class")}</dt><dd>{pick(row.className, row.classNameEn)}</dd></div>
+                  <div><dt className="helper">{tx("शिक्षक", "Teacher")}</dt><dd>{row.teacherName}</dd></div>
+                  <div><dt className="helper">{tx("कुल LH", "Total LH")}</dt><dd>{row.totalLh}</dd></div>
+                  <div><dt className="helper">{tx("स्थिति", "Status")}</dt><dd>{row.archived ? tx("निष्क्रिय", "Inactive") : tx("सक्रिय", "Active")}</dd></div>
                 </dl>
               )}
 

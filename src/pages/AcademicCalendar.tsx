@@ -285,7 +285,7 @@ export default function AcademicCalendar() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">{tx("शैक्षिक कार्यतालिका", "Academic calendar")}</h1>
+        <h1 className="page-title">{tx("शैक्षिक कार्यतालिका", "Academic calendar")}</h1>
         <p className="text-sm text-slate-500">
           {tx("विभाग र शैक्षिक वर्ष अनुसार: कक्षा सुरु, कार्यदिन, परीक्षा, नतिजा, बिदा, प्रयोगात्मक र भाइभा।", "By department and academic year: class start, working days, exams, results, vacations, practical and viva.")}
         </p>
@@ -318,7 +318,7 @@ export default function AcademicCalendar() {
           {canEdit ? (
             <button className="btn" disabled={busy} onClick={() => void createHeader()}>{tx("कार्यतालिका बनाउनुहोस्", "Create calendar")}</button>
           ) : (
-            <p className="text-xs text-slate-500">{tx("विभाग प्रमुखले बनाएपछि देखिन्छ।", "It appears after the department head creates it.")}</p>
+            <p className="helper">{tx("विभाग प्रमुखले बनाएपछि देखिन्छ।", "It appears after the department head creates it.")}</p>
           )}
         </div>
       )}
@@ -361,7 +361,7 @@ export default function AcademicCalendar() {
           </div>
 
           <div className="space-y-3">
-            <h2 className="text-lg font-semibold">{tx("कार्यक्रम र परीक्षा", "Events & exams")}</h2>
+            <h2 className="section-title">{tx("कार्यक्रम र परीक्षा", "Events & exams")}</h2>
 
             {canEdit && (
               <form onSubmit={addItem} className="card grid gap-3 sm:grid-cols-2">
@@ -382,7 +382,7 @@ export default function AcademicCalendar() {
 
             {items.map((it) => (
               <EntryRow key={it.id} title={`${typeLabel(it.itemType)} · ${it.title}`} archived={false} actions={itemActions(it)}>
-                <div className="text-xs text-slate-500">
+                <div className="helper">
                   {displayDate(it.startDate, datePref)} {it.startDate !== it.endDate && `– ${displayDate(it.endDate, datePref)}`}
                   {it.notes ? ` · ${it.notes}` : ""}
                 </div>

@@ -41,7 +41,7 @@ export default function SetupHierarchyForm({ model }: SetupHierarchyFormProps) {
   };
 
   const label = "mb-1 block text-sm font-medium";
-  const hint = "mt-1 text-xs text-slate-500";
+  const hint = "mt-1 helper";
 
   return (
     <form onSubmit={onSubmit} className="card grid gap-4 sm:grid-cols-2">
@@ -203,7 +203,7 @@ export default function SetupHierarchyForm({ model }: SetupHierarchyFormProps) {
           {model.submitting ? tx("सेभ हुँदैछ…", "Saving…") : tx("विषय थप्नुहोस्", "Add subject")}
         </button>
         {!canSubmit && !model.submitting && (
-          <span className="text-xs text-slate-500">
+          <span className="helper">
             {tx("विभाग, कक्षा र विषय छनोट गर्नुहोस्", "Select department, class and subject")}
           </span>
         )}

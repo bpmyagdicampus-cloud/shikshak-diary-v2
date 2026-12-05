@@ -168,7 +168,7 @@ export default function Organizations() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">{tx("सबै क्याम्पस", "All campuses")}</h1>
+        <h1 className="page-title">{tx("सबै क्याम्पस", "All campuses")}</h1>
         <ArchivedToggle value={showArchived} onChange={setShowArchived} />
       </div>
 
@@ -189,12 +189,12 @@ export default function Organizations() {
           <EntryRow key={o.id} title={pick(o.name, o.name_en)} archived={o.archived} actions={actionsFor(o)}>
             {viewId === o.id && (
               <dl className="grid gap-2 border-t border-slate-200 pt-3 text-sm sm:grid-cols-2">
-                <div><dt className="text-xs text-slate-500">{tx("ठेगाना", "Address")}</dt><dd>{o.address ?? "—"}</dd></div>
-                <div><dt className="text-xs text-slate-500">{tx("फोन", "Phone")}</dt><dd>{o.phone ?? "—"}</dd></div>
-                <div><dt className="text-xs text-slate-500">{tx("इमेल", "Email")}</dt><dd>{o.email ?? "—"}</dd></div>
-                <div><dt className="text-xs text-slate-500">Website</dt><dd>{o.website ?? "—"}</dd></div>
-                <div><dt className="text-xs text-slate-500">{tx("क्याम्पस प्रमुख", "Campus head")}</dt><dd>{o.head_name ?? "—"}</dd></div>
-                <div><dt className="text-xs text-slate-500">{tx("सुरु महिना", "Start month")}</dt><dd>{o.academic_year_start_month}</dd></div>
+                <div><dt className="helper">{tx("ठेगाना", "Address")}</dt><dd>{o.address ?? "—"}</dd></div>
+                <div><dt className="helper">{tx("फोन", "Phone")}</dt><dd>{o.phone ?? "—"}</dd></div>
+                <div><dt className="helper">{tx("इमेल", "Email")}</dt><dd>{o.email ?? "—"}</dd></div>
+                <div><dt className="helper">Website</dt><dd>{o.website ?? "—"}</dd></div>
+                <div><dt className="helper">{tx("क्याम्पस प्रमुख", "Campus head")}</dt><dd>{o.head_name ?? "—"}</dd></div>
+                <div><dt className="helper">{tx("सुरु महिना", "Start month")}</dt><dd>{o.academic_year_start_month}</dd></div>
               </dl>
             )}
 

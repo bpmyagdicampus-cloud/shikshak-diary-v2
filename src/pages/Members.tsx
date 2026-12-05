@@ -200,7 +200,7 @@ export default function Members() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">{tx("सदस्य र भूमिका", "Members & roles")}</h1>
+        <h1 className="page-title">{tx("सदस्य र भूमिका", "Members & roles")}</h1>
         <button className="btn" onClick={() => setShowNew((v) => !v)}>
           {showNew ? tx("फारम बन्द गर्नुहोस्", "Close form") : tx("नयाँ user बनाउनुहोस्", "Create new user")}
         </button>
@@ -224,9 +224,9 @@ export default function Members() {
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="font-semibold">{r.full_name || r.email || "—"}</div>
-                <span className="text-xs text-slate-500">{r.is_active ? tx("सक्रिय", "Active") : tx("निष्क्रिय", "Inactive")}</span>
+                <span className="helper">{r.is_active ? tx("सक्रिय", "Active") : tx("निष्क्रिय", "Inactive")}</span>
               </div>
-              <div className="text-xs text-slate-500">
+              <div className="helper">
                 {r.email} · {roleLabel(r.role)} · {deptName(r.department_id)}
               </div>
             </button>
