@@ -1,89 +1,142 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { Plus, AlertTriangle, RefreshCw } from "lucide-react";
 import { useT } from "../lib/i18n";
-import { displayDate } from "../lib/dates";
 import { useAuthStore } from "../lib/store";
+import { adIsoToBs, displayDate } from "../lib/dates";
 import { useDiary, bsFromIso, isEditable, todayIso, type DiaryDraft, type DiaryEntry, type DiaryErrorKey } from "../hooks/useDiary";
 import DiaryEntryForm from "../components/diary/DiaryEntryForm";
-import EntryRow from "../components/EntryRow";
+import DiaryFilters, { type Option } from "../components/diary/DiaryFilters";
+import DiaryTable from "../components/diary/DiaryTable";
+import DiaryMobileCards from "../components/diary/DiaryMobileCards";
+import RecordModal from "../components/common/RecordModal";
 import type { ItemAction } from "../components/ItemMenu";
+import type { DiaryRow } from "../components/diary/diaryRows";
 
-const emptyDraft = (): DiaryDraft => ({
-  classSubjectId: "",
-  bs: bsFromIso(todayIso()),
-  lh: 1,
-  unit: "",
-  topic: "",
-  totalStudents: 0,
-  presentCount: 0,
-  absentCount: 0,
-  remarks: "",
-  activities: [],
-  specialRemark: "",
-  specialInMonthly: false,
-  methods: "",
-  studentActivities: "",
-  studentFeedback: "",
-  evaluationDone: "",
-});
+/** दैनिक डायरी: सूची (desktop तालिका / mobile कार्ड), फिल्टर, र फारम. Backend (useDiary) उस्तै। */
 
-const DIARY_ERROR_KEYS: DiaryErrorKey[] = [
-  "select_class", "bad_date", "future_date", "outside_window", "bad_lh", "bad_counts", "bad_present",
+const BS_MONTHS: { ne: string; en: string }[] = [
+  { ne: "बैशाख", en: "Baisakh" }, { ne: "जेठ", en: "Jestha" }, { ne: "असार", en: "Ashad" },
+  { ne: "साउन", en: "Shrawan" }, { ne: "भदौ", en: "Bhadra" }, { ne: "असोज", en: "Ashwin" },
+  { ne: "कार्तिक", en: "Kartik" }, { ne: "मंसिर", en: "Mangsir" }, { ne: "पुष", en: "Poush" },
+  { ne: "माघ", en: "Magh" }, { ne: "फागुन", en: "Falgun" }, { ne: "चैत", en: "Chaitra" },
 ];
 
+const emptyDraft = (): DiaryDraft => ({
+  classSubjectId: "", bs: bsFromIso(todayIso()), lh: 1, unit: "", topic: "", totalStudents: 0, presentCount: 0, absentCount: 0,
+  remarks: "", activities: [], specialRemark: "", specialInMonthly: false, methods: "", studentActivities: "", studentFeedback: "", evaluationDone: "",
+});
+
+/** ISO मितिबाट "YYYY-MM" (BS) */
+const ymOf = (iso: string) => {
+  const [y, m] = adIsoToBs(iso).split("-").map(Number);
+  return `${y}-${String(m).padStart(2, "0")}`;
+};
+
 export default function Diary() {
-  const { tx, pick } = useT();
+  const { tx, pick, lang } = useT();
   const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
   const diary = useDiary();
 
+  const currentYm = ymOf(todayIso());
   const [draft, setDraft] = useState<DiaryDraft>(emptyDraft);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
-  const [viewId, setViewId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [month, setMonth] = useState(currentYm);
   const [classFilter, setClassFilter] = useState("");
+  const [subjectFilter, setSubjectFilter] = useState("");
+  const [viewRow, setViewRow] = useState<DiaryRow | null>(null);
 
+  const csById = useMemo(() => new Map(diary.classSubjects.map((c) => [c.id, c])), [diary.classSubjects]);
+
+  const rows: DiaryRow[] = useMemo(
+    () =>
+      diary.entries.map((e: DiaryEntry) => {
+        const c = csById.get(e.classSubjectId);
+        return {
+          id: e.id, entryDate: e.entryDate, bsYm: ymOf(e.entryDate), classSubjectId: e.classSubjectId,
+          className: c ? pick(c.classNameNe, c.classNameEn) : "—",
+          subjectName: c ? pick(c.subjectNameNe, c.subjectNameEn) : "—",
+          topic: e.topic, lh: e.lh, present: e.presentCount, total: e.totalStudents, remarks: e.remarks, entry: e,
+        };
+      }),
+    [diary.entries, csById, pick]
+  );
+
+  /* फिल्टर विकल्प */
+  const monthOptions: Option[] = useMemo(() => {
+    const set = new Set<string>([currentYm, ...rows.map((r) => r.bsYm)]);
+    return [...set].sort().reverse().map((ym) => {
+      const [y, m] = ym.split("-").map(Number);
+      const nm = BS_MONTHS[m - 1];
+      return { value: ym, label: `${lang === "ne" ? nm.ne : nm.en} ${y}` };
+    });
+  }, [rows, currentYm, lang]);
+
+  const classOptions: Option[] = useMemo(() => {
+    const m = new Map<string, string>();
+    diary.classSubjects.forEach((c) => m.set(c.classNameNe, pick(c.classNameNe, c.classNameEn)));
+    return [...m.entries()].map(([value, label]) => ({ value, label }));
+  }, [diary.classSubjects, pick]);
+
+  const subjectOptions: Option[] = useMemo(() => {
+    const m = new Map<string, string>();
+    diary.classSubjects.forEach((c) => m.set(c.subjectNameNe, pick(c.subjectNameNe, c.subjectNameEn)));
+    return [...m.entries()].map(([value, label]) => ({ value, label }));
+  }, [diary.classSubjects, pick]);
+
+  const filtered = rows.filter((r) => {
+    if (month !== "all" && r.bsYm !== month) return false;
+    if (classFilter && csById.get(r.classSubjectId)?.classNameNe !== classFilter) return false;
+    if (subjectFilter && csById.get(r.classSubjectId)?.subjectNameNe !== subjectFilter) return false;
+    const q = search.trim().toLowerCase();
+    if (q && !(r.topic.toLowerCase().includes(q) || r.remarks.toLowerCase().includes(q))) return false;
+    return true;
+  });
+
+  const activeCount = (month !== currentYm ? 1 : 0) + (classFilter ? 1 : 0) + (subjectFilter ? 1 : 0) + (search.trim() ? 1 : 0);
+
+  /* त्रुटि सन्देश */
   const errorMessage = (key: string): string => {
     const map: Record<DiaryErrorKey, string> = {
       select_class: tx("कक्षा र विषय छान्नुहोस्।", "Select a class and subject."),
       bad_date: tx("BS मिति सही छैन।", "The BS date is not valid."),
       future_date: tx("भविष्यको मिति अनुमति छैन।", "Future dates are not allowed."),
-      outside_window: tx(`${7} दिनभित्रको मिति मात्र अनुमति छ।`, `Only dates within the last 7 days are allowed.`),
+      outside_window: tx("७ दिनभित्रको मिति मात्र अनुमति छ।", "Only dates within the last 7 days are allowed."),
       bad_lh: tx("LH ०.५ देखि १२ भित्र हुनुपर्छ।", "LH must be between 0.5 and 12."),
       bad_counts: tx("विद्यार्थी संख्या नकारात्मक हुन सक्दैन।", "Student counts cannot be negative."),
       bad_present: tx("उपस्थित + अनुपस्थित, कुल विद्यार्थी भन्दा बढी हुन सक्दैन।", "Present + absent cannot exceed total students."),
     };
-    return (DIARY_ERROR_KEYS as string[]).includes(key) ? map[key as DiaryErrorKey] : key;
+    return (Object.keys(map) as DiaryErrorKey[]).includes(key as DiaryErrorKey) ? map[key as DiaryErrorKey] : key;
+  };
+
+  const openNew = () => {
+    setEditingId(null);
+    setDraft(emptyDraft());
+    setErrorText(null);
+    setFormOpen(true);
   };
 
   const startEdit = (e: DiaryEntry) => {
-    setViewId(null);
+    setViewRow(null);
     setEditingId(e.id);
     setErrorText(null);
     setDraft({
-      classSubjectId: e.classSubjectId,
-      bs: bsFromIso(e.entryDate),
-      lh: e.lh,
-      unit: e.unit,
-      topic: e.topic,
-      totalStudents: e.totalStudents,
-      presentCount: e.presentCount,
-      absentCount: e.absentCount,
-      remarks: e.remarks,
-      activities: e.activities,
-      specialRemark: e.specialRemark,
-      specialInMonthly: e.specialInMonthly,
-      methods: e.methods,
-      studentActivities: e.studentActivities,
-      studentFeedback: e.studentFeedback,
-      evaluationDone: e.evaluationDone,
+      classSubjectId: e.classSubjectId, bs: bsFromIso(e.entryDate), lh: e.lh, unit: e.unit, topic: e.topic,
+      totalStudents: e.totalStudents, presentCount: e.presentCount, absentCount: e.absentCount, remarks: e.remarks,
+      activities: e.activities, specialRemark: e.specialRemark, specialInMonthly: e.specialInMonthly,
+      methods: e.methods, studentActivities: e.studentActivities, studentFeedback: e.studentFeedback, evaluationDone: e.evaluationDone,
     });
+    setFormOpen(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const resetForm = () => {
+  const closeForm = () => {
+    setFormOpen(false);
     setEditingId(null);
-    setDraft(emptyDraft());
     setErrorText(null);
   };
 
@@ -97,100 +150,115 @@ export default function Diary() {
       return;
     }
     toast.success(editingId ? tx("डायरी अपडेट भयो", "Entry updated") : tx("डायरी सेभ भयो", "Entry saved"));
-    resetForm();
+    closeForm();
   };
 
-  const remove = async (e: DiaryEntry) => {
+  const remove = async (id: string) => {
     if (!confirm(tx("यो डायरी मेटाउने?", "Delete this entry?"))) return;
-    const result = await diary.deleteEntry(e.id);
+    const result = await diary.deleteEntry(id);
     if (result) toast.error(result);
     else toast.success(tx("मेटियो", "Deleted"));
+    setViewRow(null);
   };
 
-  const actionsFor = (e: DiaryEntry): ItemAction[] => {
-    const editable = isEditable(e.entryDate);
-    const key = e.id;
-    const base: ItemAction[] = [
-      { label: tx("हेर्नुहोस्", "View"), onClick: () => setViewId(viewId === key ? null : key) },
-    ];
-    if (!editable) return base;
-    return [
-      ...base,
-      { label: tx("सम्पादन", "Edit"), onClick: () => startEdit(e) },
-      { label: tx("मेटाउनुहोस्", "Delete"), onClick: () => void remove(e), danger: true },
-    ];
-  };
-
-  const q = search.trim().toLowerCase();
-  const visibleEntries = diary.entries.filter(
-    (e) =>
-      (!classFilter || e.classSubjectId === classFilter) &&
-      (!q || e.topic.toLowerCase().includes(q) || e.entryDate.includes(q))
-  );
-
-  const csLabel = (id: string) => {
-    const c = diary.classSubjects.find((x) => x.id === id);
-    return c ? `${pick(c.classNameNe, c.classNameEn)} · ${pick(c.subjectNameNe, c.subjectNameEn)}` : "—";
+  const actionsFor = (r: DiaryRow): ItemAction[] => {
+    const acts: ItemAction[] = [{ label: tx("हेर्नुहोस्", "View"), onClick: () => setViewRow(r) }];
+    if (isEditable(r.entryDate)) {
+      acts.push({ label: tx("सम्पादन", "Edit"), onClick: () => startEdit(r.entry) });
+      acts.push({ label: tx("मेटाउनुहोस्", "Delete"), danger: true, onClick: () => void remove(r.id) });
+    }
+    return acts;
   };
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="page-title">{tx("दैनिक डायरी", "Daily diary")}</h1>
-        <p className="text-sm text-slate-500">
-          {tx(`आजदेखि ७ दिनभित्रका प्रविष्टि मात्र सम्पादन वा मेटाउन सकिन्छ।`, `You can edit or delete entries from the last 7 days only.`)}
-        </p>
-      </div>
-
-      <DiaryEntryForm
-        options={diary.classSubjects}
-        draft={draft}
-        onChange={(patch) => setDraft({ ...draft, ...patch })}
-        onSubmit={() => void submit()}
-        onCancel={resetForm}
-        busy={busy}
-        editing={editingId !== null}
-        errorText={errorText}
-      />
-
-      <div className="flex flex-wrap items-center gap-3">
-        <input className="field max-w-xs" placeholder={tx("पाठ वा मिति खोज्नुहोस्", "Search topic or date")} value={search} onChange={(e) => setSearch(e.target.value)} />
-        <select className="field max-w-xs" value={classFilter} onChange={(e) => setClassFilter(e.target.value)}>
-          <option value="">{tx("सबै कक्षा", "All classes")}</option>
-          {diary.classSubjects.map((c) => (
-            <option key={c.id} value={c.id}>{pick(c.classNameNe, c.classNameEn)} · {pick(c.subjectNameNe, c.subjectNameEn)}</option>
-          ))}
-        </select>
-      </div>
-
-      {diary.error && <p className="text-sm text-red-600">{diary.error}</p>}
-      {diary.loading && <p className="text-sm text-slate-500">{tx("लोड हुँदैछ…", "Loading…")}</p>}
-
-      <div className="space-y-3">
-        {visibleEntries.map((e) => (
-          <EntryRow
-            key={e.id}
-            title={`${displayDate(e.entryDate, datePref)} · ${csLabel(e.classSubjectId)} · LH ${e.lh}`}
-            archived={!isEditable(e.entryDate)}
-            actions={actionsFor(e)}
-          >
-            {viewId === e.id && (
-              <dl className="grid gap-2 border-t border-slate-200 pt-3 text-sm sm:grid-cols-2">
-                <div><dt className="helper">{tx("एकाइ", "Unit")}</dt><dd>{e.unit || "—"}</dd></div>
-                <div><dt className="helper">{tx("शीर्षक", "Topic")}</dt><dd>{e.topic || "—"}</dd></div>
-                <div><dt className="helper">{tx("उपस्थित / अनुपस्थित", "Present / Absent")}</dt><dd>{e.presentCount} / {e.absentCount} ({tx("कुल", "Total")}: {e.totalStudents})</dd></div>
-                <div><dt className="helper">{tx("टिप्पणी", "Remarks")}</dt><dd>{e.remarks || "—"}</dd></div>
-                {!isEditable(e.entryDate) && (
-                  <div className="sm:col-span-2 text-xs text-amber-700">{tx("सम्पादन अवधि (७ दिन) सकियो।", "The 7-day edit window has passed.")}</div>
-                )}
-              </dl>
-            )}
-          </EntryRow>
-        ))}
-        {!diary.loading && diary.entries.length === 0 && (
-          <p className="text-sm text-slate-500">{tx("कुनै डायरी छैन।", "No entries yet.")}</p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h1 className="page-title">{tx("दैनिक डायरी", "Daily diary")}</h1>
+          <p className="helper mt-1">{tx("७ दिनभित्रका प्रविष्टि मात्र सम्पादन वा मेटाउन सकिन्छ।", "You can edit or delete entries from the last 7 days only.")}</p>
+        </div>
+        {!formOpen && (
+          <button type="button" onClick={openNew} className="btn w-full sm:w-auto" disabled={diary.classSubjects.length === 0}>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            {tx("नयाँ डायरी", "New entry")}
+          </button>
         )}
       </div>
+
+      {formOpen && (
+        <DiaryEntryForm
+          options={diary.classSubjects}
+          draft={draft}
+          onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))}
+          onSubmit={() => void submit()}
+          onCancel={closeForm}
+          busy={busy}
+          editing={editingId !== null}
+          errorText={errorText}
+        />
+      )}
+
+      {diary.error && (
+        <div role="alert" className="flex flex-col gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3 text-rose-700">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+            <p className="body-text">{tx("डायरी लोड गर्न सकिएन।", "Could not load entries.")} <span className="helper text-rose-600">{diary.error}</span></p>
+          </div>
+          <button type="button" onClick={() => void diary.reload()} className="btn-ghost min-h-[40px] self-start sm:self-auto">
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            {tx("पुनः प्रयास", "Retry")}
+          </button>
+        </div>
+      )}
+
+      <DiaryFilters
+        search={search} onSearch={setSearch}
+        month={month} onMonth={setMonth} monthOptions={monthOptions}
+        classValue={classFilter} onClass={setClassFilter} classOptions={classOptions}
+        subjectValue={subjectFilter} onSubject={setSubjectFilter} subjectOptions={subjectOptions}
+        activeCount={activeCount}
+      />
+
+      {diary.loading && rows.length === 0 && (
+        <div className="card space-y-3">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-12 w-full" />)}</div>
+      )}
+
+      {!diary.loading && filtered.length === 0 && (
+        <div className="card flex flex-col items-center gap-3 py-12 text-center">
+          <p className="card-title">{rows.length === 0 ? tx("अहिलेसम्म कुनै डायरी छैन", "No diary entries yet") : tx("फिल्टरसँग मिल्ने डायरी भेटिएन", "No entries match these filters")}</p>
+          <p className="helper max-w-xs">{rows.length === 0 ? tx("पहिलो प्रविष्टि थप्नुहोस्।", "Add your first entry.") : tx("फिल्टर परिवर्तन गरेर हेर्नुहोस्।", "Try changing the filters.")}</p>
+          {rows.length === 0 && diary.classSubjects.length > 0 && <button type="button" onClick={openNew} className="btn mt-1">{tx("नयाँ डायरी", "New entry")}</button>}
+        </div>
+      )}
+
+      {filtered.length > 0 && (
+        <>
+          <DiaryTable rows={filtered} datePref={datePref} actionsFor={actionsFor} onOpen={setViewRow} />
+          <DiaryMobileCards rows={filtered} datePref={datePref} actionsFor={actionsFor} onOpen={setViewRow} />
+        </>
+      )}
+
+      {viewRow && (
+        <RecordModal
+          open
+          title={`${viewRow.className} · ${viewRow.subjectName}`}
+          onClose={() => setViewRow(null)}
+          viewContent={
+            <dl className="grid gap-4 sm:grid-cols-2">
+              <div><dt className="helper">{tx("मिति (BS)", "Date (BS)")}</dt><dd className="body-text num">{displayDate(viewRow.entryDate, datePref)}</dd></div>
+              <div><dt className="helper">LH</dt><dd className="body-text num">{viewRow.lh}</dd></div>
+              <div><dt className="helper">{tx("शीर्षक", "Topic")}</dt><dd className="body-text">{viewRow.topic || "—"}</dd></div>
+              <div><dt className="helper">{tx("एकाइ", "Unit")}</dt><dd className="body-text">{viewRow.entry.unit || "—"}</dd></div>
+              <div><dt className="helper">{tx("उपस्थित / कुल", "Present / Total")}</dt><dd className="body-text num">{viewRow.present} / {viewRow.total}</dd></div>
+              <div className="sm:col-span-2"><dt className="helper">{tx("टिप्पणी", "Remarks")}</dt><dd className="body-text whitespace-pre-wrap">{viewRow.remarks || "—"}</dd></div>
+            </dl>
+          }
+          canEdit={isEditable(viewRow.entryDate)}
+          onSave={async () => true}
+          exportName={`diary-${viewRow.entryDate}`}
+        />
+      )}
+
     </div>
   );
 }
