@@ -1,77 +1,30 @@
 import { useMemo, useState } from "react";
 import { useT } from "../../lib/i18n";
 import { adIsoToBs, bsToAdIso } from "../../lib/dates";
-import { classifyDay, todayIso, weekdayOf, type CalEvent, type DayKind } from "../../lib/calendarDays";
+import { addDays, daysBetween, todayIso, weekdayOf, type CalEvent } from "../../lib/calendarDays";
 import { tithiName } from "../../lib/tithi";
 import RecordModal from "../common/RecordModal";
+import CalendarAgenda from "./CalendarAgenda";
+import { CELL_CLS, LEGEND, toneOf, type Tone, BS_MONTHS, WEEK, ymdOf } from "./calendarTones";
 
 /**
- * महिना अनुसार क्यालेन्डर।
- * system="bs": BS महिना (गते १ देखि सुरु), नेपाली महिना नाम र वर्ष।
- * system="ad": AD महिना (१ तारिख देखि सुरु)।
+ * क्यालेन्डर (UI_RULES §४):
+ * - Desktop: स्थिर उचाइको सेल, BS गते ठूलो, AD सानो, तिथी मधुरो, र कार्यक्रमका नाम।
+ * - Mobile: Agenda (कार्यक्रम/बिदा भएका दिन मात्र)।
+ * रङ: बिदा=Rose, परीक्षा=Amber, विभागीय=Violet, मुख्य कार्यक्रम=Indigo, साप्ताहिक बिदा=हल्का।
  */
-
-const WEEK: { ne: string; en: string }[] = [
-  { ne: "आइत", en: "Sun" }, { ne: "सोम", en: "Mon" }, { ne: "मंगल", en: "Tue" },
-  { ne: "बुध", en: "Wed" }, { ne: "बिहि", en: "Thu" }, { ne: "शुक्र", en: "Fri" }, { ne: "शनि", en: "Sat" },
-];
-
-const BS_MONTHS: { ne: string; en: string }[] = [
-  { ne: "बैशाख", en: "Baisakh" }, { ne: "जेठ", en: "Jestha" }, { ne: "असार", en: "Ashad" },
-  { ne: "साउन", en: "Shrawan" }, { ne: "भदौ", en: "Bhadra" }, { ne: "असोज", en: "Ashwin" },
-  { ne: "कार्तिक", en: "Kartik" }, { ne: "मंसिर", en: "Mangsir" }, { ne: "पुष", en: "Poush" },
-  { ne: "माघ", en: "Magh" }, { ne: "फागुन", en: "Falgun" }, { ne: "चैत", en: "Chaitra" },
-];
-
-/* रंग: बिदा=रातो, कार्यक्रम=निलो, नियमित कक्षा=हरियो, साप्ताहिक बिदा=हल्का रातो */
-const CELL: Record<DayKind, string> = {
-  holiday: "bg-red-500 text-white",
-  weekly_off: "bg-red-100 text-red-700",
-  event: "bg-blue-500 text-white",
-  class: "bg-emerald-500 text-white",
-};
-
-const pad = (n: number) => String(n).padStart(2, "0");
-
-/** ISO मितिमा दिन थप्ने */
-function addDays(iso: string, n: number): string {
-  const [y, m, d] = iso.split("-").map(Number);
-  const dt = new Date(y, m - 1, d + n);
-  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
-}
-
-/** दुई ISO मितिबीचको दिन */
-function diffDays(a: string, b: string): number {
-  const [ay, am, ad] = a.split("-").map(Number);
-  const [by, bm, bd] = b.split("-").map(Number);
-  return Math.round((Date.UTC(by, bm - 1, bd) - Date.UTC(ay, am - 1, ad)) / 86400000);
-}
-
-/** BS महिनाको गते संख्या (अर्को महिनाको १ गते - यो महिनाको १ गते) */
-function bsMonthLength(y: number, m: number): number {
-  const ny = m === 12 ? y + 1 : y;
-  const nm = m === 12 ? 1 : m + 1;
-  try {
-    return diffDays(bsToAdIso(y, m, 1), bsToAdIso(ny, nm, 1));
-  } catch {
-    return 30;
-  }
-}
-
-interface Cell { iso: string; primary: number; secondary: number; kind: DayKind; title: string; isToday: boolean; isSat: boolean; eventCount: number; firstTitle: string }
 
 export interface CalendarGridProps {
   events: CalEvent[];
   weeklyOff: number[];
   system: "bs" | "ad";
-  onDayClick?: (iso: string) => void;
 }
 
-export default function CalendarGrid({ events, weeklyOff, system, onDayClick }: CalendarGridProps) {
+interface Cell { iso: string; primary: number; secondary: number; tone: Tone; events: CalEvent[]; weekly: boolean }
+
+export default function CalendarGrid({ events, weeklyOff, system }: CalendarGridProps) {
   const { tx, lang } = useT();
   const today = todayIso();
-
-  // हालको महिना: BS वा AD अनुसार
   const [ym, setYm] = useState<{ y: number; m: number }>(() => {
     if (system === "bs") {
       const [y, m] = adIsoToBs(today).split("-").map(Number);
@@ -80,43 +33,57 @@ export default function CalendarGrid({ events, weeklyOff, system, onDayClick }: 
     const d = new Date();
     return { y: d.getFullYear(), m: d.getMonth() + 1 };
   });
+  const [picked, setPicked] = useState<string | null>(null);
 
-  const { cells, leading, label } = useMemo(() => {
+  const { cells, leading, label, monthIsos } = useMemo(() => {
     let firstIso: string;
     let days: number;
     let title: string;
     if (system === "bs") {
       firstIso = bsToAdIso(ym.y, ym.m, 1);
-      days = bsMonthLength(ym.y, ym.m);
-      const nm = BS_MONTHS[ym.m - 1];
-      title = `${lang === "ne" ? nm.ne : nm.en} ${ym.y}`;
+      const ny = ym.m === 12 ? ym.y + 1 : ym.y;
+      const nm = ym.m === 12 ? 1 : ym.m + 1;
+      const nextIso = bsToAdIso(ny, nm, 1);
+      days = daysBetween(firstIso, nextIso);
+      const nmObj = BS_MONTHS[ym.m - 1];
+      title = `${lang === "ne" ? nmObj.ne : nmObj.en} ${ym.y}`;
     } else {
-      firstIso = `${ym.y}-${pad(ym.m)}-01`;
+      firstIso = `${ym.y}-${String(ym.m).padStart(2, "0")}-01`;
       days = new Date(ym.y, ym.m, 0).getDate();
       title = new Date(ym.y, ym.m - 1, 1).toLocaleDateString(lang === "ne" ? "ne-NP" : "en-US", { year: "numeric", month: "long" });
     }
     const out: Cell[] = [];
+    const isos: string[] = [];
     for (let i = 0; i < days; i++) {
       const iso = addDays(firstIso, i);
-      const info = classifyDay(iso, weeklyOff, events);
+      isos.push(iso);
+      const covering = events.filter((e) => iso >= e.startDate && iso <= (e.endDate ?? e.startDate));
+      const weekly = weeklyOff.includes(weekdayOf(iso));
       const bs = adIsoToBs(iso).split("-").map(Number);
-      const ad = Number(iso.slice(8, 10));
       out.push({
         iso,
-        primary: system === "bs" ? bs[2] : ad,
-        secondary: system === "bs" ? ad : bs[2],
-        kind: info.kind,
-        title: info.events.map((e) => e.title).join(", "),
-        isToday: iso === today,
-        isSat: weekdayOf(iso) === 6,
-        eventCount: info.events.length,
-        firstTitle: info.events[0]?.title ?? "",
+        primary: system === "bs" ? bs[2] : Number(iso.slice(8, 10)),
+        secondary: system === "bs" ? Number(iso.slice(8, 10)) : bs[2],
+        tone: toneOf(covering, weekly),
+        events: covering,
+        weekly,
       });
     }
-    return { cells: out, leading: weekdayOf(firstIso), label: title };
-  }, [ym, system, events, weeklyOff, lang, today]);
+    return { cells: out, leading: weekdayOf(firstIso), label: title, monthIsos: isos };
+  }, [ym, system, events, weeklyOff, lang]);
 
-  const [picked, setPicked] = useState<string | null>(null);
+  const step = (d: number) =>
+    setYm((cur) => {
+      if (system === "bs") {
+        let m = cur.m + d;
+        let y = cur.y;
+        while (m < 1) { m += 12; y -= 1; }
+        while (m > 12) { m -= 12; y += 1; }
+        return { y, m };
+      }
+      const dt = new Date(cur.y, cur.m - 1 + d, 1);
+      return { y: dt.getFullYear(), m: dt.getMonth() + 1 };
+    });
 
   const goToday = () => {
     if (system === "bs") {
@@ -128,110 +95,116 @@ export default function CalendarGrid({ events, weeklyOff, system, onDayClick }: 
     }
   };
 
-  const step = (delta: number) =>
-    setYm((cur) => {
-      if (system === "bs") {
-        let m = cur.m + delta;
-        let y = cur.y;
-        while (m < 1) { m += 12; y -= 1; }
-        while (m > 12) { m -= 12; y += 1; }
-        return { y, m };
-      }
-      const d = new Date(cur.y, cur.m - 1 + delta, 1);
-      return { y: d.getFullYear(), m: d.getMonth() + 1 };
-    });
-
-  const legend: { kind: DayKind; ne: string; en: string }[] = [
-    { kind: "holiday", ne: "पठनपाठन बन्द", en: "No teaching" },
-    { kind: "event", ne: "कार्यक्रम", en: "Event" },
-    { kind: "class", ne: "नियमित कक्षा", en: "Regular class" },
-    { kind: "weekly_off", ne: "साप्ताहिक बिदा", en: "Weekly off" },
-  ];
+  const pickedCell = picked ? cells.find((c) => c.iso === picked) ?? null : null;
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-4">
+    <div className="space-y-4">
+      {/* नेभिगेसन */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <button type="button" className="rounded-md border border-slate-300 px-3 py-1 text-sm hover:bg-slate-50" onClick={() => step(-1)} aria-label={tx("अघिल्लो महिना", "Previous month")}>‹</button>
-          <button type="button" className="rounded-md border border-slate-300 px-3 py-1 text-sm hover:bg-slate-50" onClick={() => step(1)} aria-label={tx("अर्को महिना", "Next month")}>›</button>
+          <button type="button" onClick={() => step(-1)} aria-label={tx("अघिल्लो महिना", "Previous month")} className="btn-ghost h-10 w-10 px-0">‹</button>
+          <button type="button" onClick={() => step(1)} aria-label={tx("अर्को महिना", "Next month")} className="btn-ghost h-10 w-10 px-0">›</button>
         </div>
-        <div className="text-base font-semibold text-slate-900">{label}</div>
-        <button type="button" className="rounded-md bg-brand px-3 py-1 text-sm font-semibold text-white hover:opacity-90" onClick={goToday}>{tx("आज", "Today")}</button>
+        <h2 className="section-title text-center">{label}</h2>
+        <button type="button" onClick={goToday} className="btn h-10 px-4">{tx("आज", "Today")}</button>
       </div>
 
-      <div className="grid grid-cols-7 gap-1.5 text-center text-xs font-semibold uppercase tracking-wide text-slate-500">
-        {WEEK.map((w) => <div key={w.en} className="py-1">{lang === "ne" ? w.ne : w.en}</div>)}
-      </div>
-
-      <div className="grid grid-cols-7 gap-1.5">
-        {Array.from({ length: leading }).map((_, i) => <div key={`lead-${i}`} />)}
-        {cells.map((c) => (
-          <button
-            key={c.iso}
-            type="button"
-            title={c.title || undefined}
-            onClick={() => { setPicked(c.iso); onDayClick?.(c.iso); }}
-            className={`relative flex h-16 flex-col items-center justify-center overflow-hidden rounded-md px-1 text-xs transition hover:opacity-90 sm:h-20 ${CELL[classifyDay(c.iso, weeklyOff, events).kind]} ${c.isToday ? "ring-2 ring-brand ring-offset-1" : ""} ${c.isSat && classifyDay(c.iso, weeklyOff, events).kind === "weekly_off" ? "font-bold" : ""}`}
-          >
-            <span className="text-sm font-bold leading-none">{c.primary}</span>
-            <span className="mt-0.5 text-[10px] leading-none opacity-80">{c.secondary}</span>
-            <span className="mt-0.5 max-w-full truncate text-[9px] leading-none opacity-90">{tithiName(c.iso, lang)}</span>
-            {c.eventCount > 0 && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-white" title={c.firstTitle} />}
-          </button>
+      {/* Legend (सबै दृश्यमा) */}
+      <ul className="flex flex-wrap gap-x-4 gap-y-2" aria-label={tx("रङ संकेत", "Colour legend")}>
+        {LEGEND.map((l) => (
+          <li key={l.tone} className="flex items-center gap-1.5 helper">
+            <span className={`h-3 w-3 rounded-sm ${l.swatch}`} aria-hidden="true" />
+            {lang === "ne" ? l.ne : l.en}
+          </li>
         ))}
+      </ul>
+
+      {/* Desktop: ग्रिड */}
+      <div className="hidden md:block">
+        <div className="grid grid-cols-7 gap-1.5 pb-2">
+          {WEEK.map((w) => (
+            <div key={w.en} className={`text-center text-xs font-semibold uppercase tracking-wider ${w.en === "Sat" ? "text-rose-500" : "text-slate-500"}`}>
+              {lang === "ne" ? w.ne : w.en}
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-7 gap-1.5">
+          {Array.from({ length: leading }).map((_, i) => <div key={`lead-${i}`} />)}
+          {cells.map((c) => {
+            const isToday = c.iso === today;
+            return (
+              <button
+                key={c.iso}
+                type="button"
+                onClick={() => setPicked(c.iso)}
+                className={`flex h-24 flex-col items-stretch rounded-lg border p-1.5 text-left transition-colors hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-ring/40 ${CELL_CLS[c.tone]} ${isToday ? "ring-2 ring-brand ring-offset-1" : ""}`}
+              >
+                <span className="flex items-baseline justify-between">
+                  <span className="text-base font-semibold leading-none num">{c.primary}</span>
+                  <span className="text-[10px] leading-none opacity-70 num">{c.secondary}</span>
+                </span>
+                <span className="mt-0.5 truncate text-[11px] leading-tight opacity-80">{tithiName(c.iso, lang)}</span>
+                <span className="mt-auto space-y-0.5">
+                  {c.events.slice(0, 2).map((e) => (
+                    <span key={e.id} className="block truncate text-[11px] font-medium leading-tight">{e.title}</span>
+                  ))}
+                  {c.events.length > 2 && <span className="block text-[10px] opacity-80">+{c.events.length - 2}</span>}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      <div className="flex flex-wrap gap-4 text-xs text-slate-600">
-        {legend.map((l) => (
-          <span key={l.kind} className="flex items-center gap-1.5">
-            <span className={`inline-block h-3 w-3 rounded ${CELL[l.kind]}`} />
-            {tx(l.ne, l.en)}
-          </span>
-        ))}
+      {/* Mobile: Agenda (कार्यक्रम/बिदा भएका दिन मात्र) */}
+      <div className="md:hidden">
+        <CalendarAgenda
+          cells={cells.filter((c) => c.events.length > 0)}
+          system={system}
+          onOpen={(iso) => setPicked(iso)}
+          monthIsos={monthIsos}
+        />
       </div>
-      {picked && (() => {
-        const info = classifyDay(picked, weeklyOff, events);
-        const bs = adIsoToBs(picked).split("-").map(Number);
-        const bsName = BS_MONTHS[bs[1] - 1];
-        const dt = new Date(picked + "T00:00:00");
-        return (
-          <RecordModal
-            open
-            title={tx("दिनको विवरण", "Day details")}
-            onClose={() => setPicked(null)}
-            viewContent={
-              <div className="space-y-4">
-                <dl className="grid gap-3 sm:grid-cols-2">
-                  <div><dt className="helper">{tx("BS मिति", "BS date")}</dt><dd className="font-semibold">{bs[2]} {lang === "ne" ? bsName.ne : bsName.en} {bs[0]}</dd></div>
-                  <div><dt className="helper">{tx("AD मिति", "AD date")}</dt><dd className="font-semibold">{picked}</dd></div>
-                  <div><dt className="helper">{tx("बार", "Weekday")}</dt><dd>{dt.toLocaleDateString(lang === "ne" ? "ne-NP" : "en-US", { weekday: "long" })}</dd></div>
-                  <div><dt className="helper">{tx("तिथी", "Tithi")}</dt><dd>{tithiName(picked, lang)}</dd></div>
-                </dl>
-                <div>
-                  <div className="mb-2 text-sm font-semibold">{tx("कार्यक्रम", "Events")}</div>
-                  {info.events.length === 0 && <p className="text-sm text-slate-500">{tx("यस दिन कुनै विशेष कार्यक्रम तोकिएको छैन।", "No special event is scheduled for this day.")}</p>}
-                  <ul className="space-y-2">
-                    {info.events.map((e) => (
-                      <li key={e.id} className="rounded-lg border border-slate-200 p-3">
-                        <div className="font-medium">{e.title}</div>
-                        <div className="helper">
-                          {e.eventType} · {e.teachingOff ? tx("पठनपाठन बन्द", "No teaching") : tx("पठनपाठन चालू", "Teaching on")} · {e.campusOpen ? tx("कार्यालय खुला", "Office open") : tx("कार्यालय बन्द", "Office closed")}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-            }
-          />
-        );
-      })()}
 
       <p className="helper">
-        {system === "bs"
-          ? tx("ठूलो अङ्क: BS गते · सानो अङ्क: AD गते", "Large: BS day · Small: AD day")
-          : tx("ठूलो अङ्क: AD गते · सानो अङ्क: BS गते", "Large: AD day · Small: BS day")}
+        {system === "bs" ? tx("ठूलो अङ्क: BS गते · सानो अङ्क: AD गते", "Large: BS day · Small: AD day") : tx("ठूलो अङ्क: AD गते · सानो अङ्क: BS गते", "Large: AD day · Small: BS day")}
       </p>
+
+      {pickedCell && (
+        <RecordModal
+          open
+          title={tx("दिनको विवरण", "Day details")}
+          onClose={() => setPicked(null)}
+          viewContent={
+            <div className="space-y-4">
+              <dl className="grid gap-3 sm:grid-cols-2">
+                <div><dt className="helper">{tx("BS मिति", "BS date")}</dt><dd className="body-text num">{ymdOf(pickedCell.iso)}</dd></div>
+                <div><dt className="helper">{tx("तिथी", "Tithi")}</dt><dd className="body-text">{tithiName(pickedCell.iso, lang)}</dd></div>
+              </dl>
+              {pickedCell.events.length === 0 ? (
+                <p className="body-text">{tx("यस दिन कुनै विशेष कार्यक्रम तोकिएको छैन।", "No special event is scheduled for this day.")}</p>
+              ) : (
+                <ul className="space-y-2">
+                  {pickedCell.events.map((e) => {
+                    const t = toneOf([e], false);
+                    return (
+                      <li key={e.id} className="flex items-start gap-3 rounded-lg border border-slate-200 p-3">
+                        <span className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${t === "holiday" ? "bg-rose-500" : t === "exam" ? "bg-amber-400" : t === "dept" ? "bg-violet-500" : "bg-indigo-600"}`} aria-hidden="true" />
+                        <div className="min-w-0">
+                          <p className="card-title">{e.title}</p>
+                          <p className="helper">{e.teachingOff ? tx("पठनपाठन बन्द", "No teaching") : tx("पठनपाठन चालू", "Teaching on")}{e.campusOpen ? ` · ${tx("कार्यालय खुला", "Office open")}` : ""}</p>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          }
+        />
+      )}
     </div>
   );
 }
+
+export type { Tone };

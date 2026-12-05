@@ -109,7 +109,7 @@ export default function AnnualCalendar() {
   });
 
   const calEvents: CalEvent[] = rows.filter((r) => r.isActive).map((r) => ({
-    id: r.id, title: r.title, eventType: r.teachingOff ? "holiday" : "event", startDate: r.startDate, endDate: r.endDate,
+    id: r.id, title: r.title, eventType: r.teachingOff ? "holiday" : /परीक्षा|exam/i.test(r.title) ? "exam" : "event", startDate: r.startDate, endDate: r.endDate,
     teachingOff: r.teachingOff, campusOpen: r.campusOpen,
   }));
 

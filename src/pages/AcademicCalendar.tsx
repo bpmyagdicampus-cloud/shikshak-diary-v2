@@ -275,7 +275,7 @@ export default function AcademicCalendar() {
   const gridEvents: CalEvent[] = items.map((it) => ({
     id: it.id,
     title: it.title,
-    eventType: it.itemType,
+    eventType: it.itemType === "winter_vacation" || it.itemType === "summer_vacation" ? "holiday" : it.itemType === "internal_exam" || it.itemType === "result_publish" ? "exam" : it.itemType === "other" || it.itemType === "class_start" || it.itemType === "practical" || it.itemType === "viva" ? "dept" : "event",
     startDate: it.startDate,
     endDate: it.endDate,
     teachingOff: it.itemType === "winter_vacation" || it.itemType === "summer_vacation",

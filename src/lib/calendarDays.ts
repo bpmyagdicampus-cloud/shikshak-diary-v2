@@ -61,3 +61,17 @@ export function classifyDay(iso: string, weeklyOff: number[], events: CalEvent[]
 export function isTeachingDay(kind: DayKind): boolean {
   return kind === "class" || kind === "event";
 }
+
+/** ISO मितिमा n दिन थप्ने (n ऋणात्मक हुन सक्छ) */
+export function addDays(iso: string, n: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(y, m - 1, d + n);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+}
+
+/** दुई ISO मितिबीचको दिन संख्या (b − a) */
+export function daysBetween(a: string, b: string): number {
+  const [ay, am, ad] = a.split("-").map(Number);
+  const [by, bm, bd] = b.split("-").map(Number);
+  return Math.round((Date.UTC(by, bm - 1, bd) - Date.UTC(ay, am - 1, ad)) / 86400000);
+}
