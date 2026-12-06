@@ -2,16 +2,6 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
-/** Vendor chunk: browser cache राम्रो हुन्छ, र प्रत्येक deploy मा app code मात्र फेरिन्छ */
-function vendorChunk(id: string): string | undefined {
-  if (!id.includes("node_modules")) return undefined;
-  if (/node_modules\/(react|react-dom|react-router|react-router-dom|scheduler)\//.test(id)) return "react-vendor";
-  if (id.includes("@supabase")) return "supabase";
-  if (id.includes("lucide-react")) return "icons";
-  if (id.includes("/xlsx/")) return "xlsx";
-  return "vendor";
-}
-
 export default defineConfig({
   plugins: [
     react(),
@@ -47,8 +37,5 @@ export default defineConfig({
   ],
   build: {
     chunkSizeWarningLimit: 600,
-    rollupOptions: {
-      output: { manualChunks: vendorChunk },
-    },
   },
 });
