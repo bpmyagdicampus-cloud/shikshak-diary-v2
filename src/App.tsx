@@ -1,26 +1,27 @@
-import { useEffect, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./lib/auth";
 import { useAuthStore } from "./lib/store";
 import { useT } from "./lib/i18n";
 import Shell from "./components/Shell";
+import PageLoader from "./components/common/PageLoader";
 import Login from "./pages/Login";
-import ResetPassword from "./pages/ResetPassword";
-import Dashboard from "./pages/Dashboard";
-import Organizations from "./pages/Organizations";
-import AcademicYears from "./pages/AcademicYears";
-import SuperAdmins from "./pages/SuperAdmins";
-import Departments from "./pages/Departments";
-import Classes from "./pages/Classes";
-import Subjects from "./pages/Subjects";
-import Members from "./pages/Members";
-import Account from "./pages/Account";
-import Campus from "./pages/Campus";
-import Students from "./pages/Students";
-import Diary from "./pages/Diary";
-import Plans from "./pages/Plans";
-import AnnualCalendar from "./pages/AnnualCalendar";
-import AcademicCalendar from "./pages/AcademicCalendar";
+const ResetPassword = lazy(() => import("./pages/ResetPassword"));
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Organizations = lazy(() => import("./pages/Organizations"));
+const AcademicYears = lazy(() => import("./pages/AcademicYears"));
+const SuperAdmins = lazy(() => import("./pages/SuperAdmins"));
+const Departments = lazy(() => import("./pages/Departments"));
+const Classes = lazy(() => import("./pages/Classes"));
+const Subjects = lazy(() => import("./pages/Subjects"));
+const Members = lazy(() => import("./pages/Members"));
+const Account = lazy(() => import("./pages/Account"));
+const Campus = lazy(() => import("./pages/Campus"));
+const Students = lazy(() => import("./pages/Students"));
+const Diary = lazy(() => import("./pages/Diary"));
+const Plans = lazy(() => import("./pages/Plans"));
+const AnnualCalendar = lazy(() => import("./pages/AnnualCalendar"));
+const AcademicCalendar = lazy(() => import("./pages/AcademicCalendar"));
 
 function Loading() {
   const { t } = useT();
@@ -67,6 +68,7 @@ export default function App() {
   }
 
   return (
+    <Suspense fallback={<PageLoader />}>
     <Routes>
       <Route path="/login" element={session ? <Navigate to="/" replace /> : <Login />} />
       <Route path="/reset-password" element={<ResetPassword />} />
@@ -96,5 +98,6 @@ export default function App() {
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </Suspense>
   );
 }
