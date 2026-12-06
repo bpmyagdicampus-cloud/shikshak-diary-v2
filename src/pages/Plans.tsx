@@ -19,6 +19,8 @@ import PlanCardMobile from "../components/plans/PlanCardMobile";
 import { UnitFormFields, LessonFormFields } from "../components/plans/PlanFormFields";
 import { UnitView, LessonView } from "../components/plans/PlanViewContent";
 import type { PlanAction, PlanRow } from "../components/plans/planTypes";
+import { unitSchema, lessonSchema, fieldErrors } from "../lib/validators";
+import { logAudit, type AuditEvent } from "../lib/audit";
 
 /** शिक्षण योजना: container. Logic र Supabase hook उस्तै; प्रस्तुति घटकहरूमा। */
 
@@ -62,14 +64,17 @@ export default function Plans() {
   };
   const exportCtx = { tx, statusLabel, campusName, csLabel: csLabel(csId), yearName: cal.yearName, datePref };
 
-  const run = async (op: () => Promise<string | null>, ok: string): Promise<boolean> => {
+  const run = async (op: () => Promise<string | null>, ok: string, audit?: AuditEvent): Promise<boolean> => {
     setBusy(true);
     const err = await op();
     setBusy(false);
     if (err) { toast.error(err); return false; }
     toast.success(ok);
+    if (audit) void logAudit(audit);
     return true;
   };
+  const [unitErr, setUnitErr] = useState<Record<string, string>>({});
+  const [lessonErr, setLessonErr] = useState<Record<string, string>>({});
 
   const errText = (key: string): string =>
     ({
@@ -106,11 +111,11 @@ export default function Plans() {
     const acts: PlanAction[] = [{ key: "view", label: tx("हेर्नुहोस्", "View"), onClick: () => openUnit(u, false) }];
     if (u.status === "draft") {
       acts.push({ key: "edit", label: tx("सम्पादन", "Edit"), onClick: () => openUnit(u, true) });
-      acts.push({ key: "submit", label: tx("पेश गर्नुहोस्", "Submit"), onClick: () => void run(() => plan.setStatus("course_units", u.id, "submitted"), tx("पेश गरियो", "Submitted")) });
-      acts.push({ key: "delete", label: tx("मेटाउनुहोस्", "Delete"), danger: true, onClick: () => void run(() => plan.remove("course_units", u.id), tx("मेटियो", "Deleted")) });
+      acts.push({ key: "submit", label: tx("पेश गर्नुहोस्", "Submit"), onClick: () => void run(() => plan.setStatus("course_units", u.id, "submitted"), tx("पेश गरियो", "Submitted"), { action: "submit", entityType: "course_unit", entityId: u.id, summary: "Unit submitted" }) });
+      acts.push({ key: "delete", label: tx("मेटाउनुहोस्", "Delete"), danger: true, onClick: () => void run(() => plan.remove("course_units", u.id), tx("मेटियो", "Deleted"), { action: "delete", entityType: "course_unit", entityId: u.id, summary: "Unit deleted" }) });
     }
     if (u.status === "submitted" && canApprove) {
-      acts.push({ key: "approve", label: tx("स्वीकृत गर्नुहोस्", "Approve"), onClick: () => void run(() => plan.setStatus("course_units", u.id, "approved"), tx("स्वीकृत भयो", "Approved")) });
+      acts.push({ key: "approve", label: tx("स्वीकृत गर्नुहोस्", "Approve"), onClick: () => void run(() => plan.setStatus("course_units", u.id, "approved"), tx("स्वीकृत भयो", "Approved"), { action: "approve", entityType: "course_unit", entityId: u.id, summary: "Unit approved" }) });
     }
     return acts;
   }
@@ -119,11 +124,11 @@ export default function Plans() {
     const acts: PlanAction[] = [{ key: "view", label: tx("हेर्नुहोस्", "View"), onClick: () => openLesson(l, false) }];
     if (l.status === "draft") {
       acts.push({ key: "edit", label: tx("सम्पादन", "Edit"), onClick: () => openLesson(l, true) });
-      acts.push({ key: "submit", label: tx("पेश गर्नुहोस्", "Submit"), onClick: () => void run(() => plan.setStatus("lesson_plans", l.id, "submitted"), tx("पेश गरियो", "Submitted")) });
-      acts.push({ key: "delete", label: tx("मेटाउनुहोस्", "Delete"), danger: true, onClick: () => void run(() => plan.remove("lesson_plans", l.id), tx("मेटियो", "Deleted")) });
+      acts.push({ key: "submit", label: tx("पेश गर्नुहोस्", "Submit"), onClick: () => void run(() => plan.setStatus("lesson_plans", l.id, "submitted"), tx("पेश गरियो", "Submitted"), { action: "submit", entityType: "lesson_plan", entityId: l.id, summary: "Lesson plan submitted" }) });
+      acts.push({ key: "delete", label: tx("मेटाउनुहोस्", "Delete"), danger: true, onClick: () => void run(() => plan.remove("lesson_plans", l.id), tx("मेटियो", "Deleted"), { action: "delete", entityType: "lesson_plan", entityId: l.id, summary: "Lesson plan deleted" }) });
     }
     if (l.status === "submitted" && canApprove) {
-      acts.push({ key: "approve", label: tx("स्वीकृत गर्नुहोस्", "Approve"), onClick: () => void run(() => plan.setStatus("lesson_plans", l.id, "approved"), tx("स्वीकृत भयो", "Approved")) });
+      acts.push({ key: "approve", label: tx("स्वीकृत गर्नुहोस्", "Approve"), onClick: () => void run(() => plan.setStatus("lesson_plans", l.id, "approved"), tx("स्वीकृत भयो", "Approved"), { action: "approve", entityType: "lesson_plan", entityId: l.id, summary: "Lesson plan approved" }) });
     }
     return acts;
   }
@@ -134,18 +139,28 @@ export default function Plans() {
 
   const saveUnit = async (): Promise<boolean> => {
     if (!unitModal) return false;
+    const parsed = unitSchema.safeParse(unitModal.draft);
+    const found = parsed.success ? {} : fieldErrors(parsed.error);
+    setUnitErr(found);
+    if (Object.keys(found).length > 0) return false;
     const err = await plan.saveUnit(unitModal.draft, unitModal.id);
     if (err) { toast.error(errText(err)); return false; }
     toast.success(tx("सेभ भयो", "Saved"));
+    void logAudit({ action: unitModal.id ? "update" : "create", entityType: "course_unit", entityId: unitModal.id, summary: `Unit ${unitModal.draft.unitNo} ${unitModal.id ? "updated" : "created"}` });
     setUnitModal(null);
     return true;
   };
 
   const saveLesson = async (): Promise<boolean> => {
     if (!lessonModal) return false;
+    const parsed = lessonSchema.safeParse(lessonModal.draft);
+    const found = parsed.success ? {} : fieldErrors(parsed.error);
+    setLessonErr(found);
+    if (Object.keys(found).length > 0) return false;
     const err = await plan.saveLesson(lessonModal.draft, lessonModal.id);
     if (err) { toast.error(errText(err)); return false; }
     toast.success(tx("सेभ भयो", "Saved"));
+    void logAudit({ action: lessonModal.id ? "update" : "create", entityType: "lesson_plan", entityId: lessonModal.id, summary: `Lesson plan ${lessonModal.id ? "updated" : "created"}` });
     setLessonModal(null);
     return true;
   };
@@ -265,7 +280,7 @@ export default function Plans() {
             {pending.map((u) => (
               <li key={u.id} className="card flex flex-wrap items-center justify-between gap-3">
                 <p className="card-title">{tx("एकाइ", "Unit")} {u.unit_no}: {u.title}</p>
-                <button type="button" onClick={() => void run(() => plan.setStatus("course_units", u.id, "approved"), tx("स्वीकृत भयो", "Approved"))} className="btn">{tx("स्वीकृत गर्नुहोस्", "Approve")}</button>
+                <button type="button" onClick={() => void run(() => plan.setStatus("course_units", u.id, "approved"), tx("स्वीकृत भयो", "Approved"), { action: "approve", entityType: "course_unit", entityId: u.id, summary: "Unit approved" })} className="btn">{tx("स्वीकृत गर्नुहोस्", "Approve")}</button>
               </li>
             ))}
           </ul>
@@ -280,10 +295,10 @@ export default function Plans() {
           title={unitModalRec ? `${tx("एकाइ", "Unit")} ${unitModal.draft.unitNo}: ${unitModal.draft.title}` : tx("नयाँ एकाइ", "New unit")}
           onClose={() => setUnitModal(null)}
           viewContent={unitModalRec ? <UnitView d={unitModal.draft} status={unitModalRec.status} datePref={datePref} /> : <div />}
-          editContent={<UnitFormFields d={unitModal.draft} set={(nd) => setUnitModal({ ...unitModal, draft: nd })} />}
+          editContent={<UnitFormFields d={unitModal.draft} set={(nd) => setUnitModal({ ...unitModal, draft: nd })} errors={unitErr} />}
           canEdit={!unitModalRec || unitModalRec.status === "draft"}
           canDelete={!!unitModalRec && unitModalRec.status === "draft"}
-          onDelete={() => { if (unitModalRec) { setUnitModal(null); void run(() => plan.remove("course_units", unitModalRec.id), tx("मेटियो", "Deleted")); } }}
+          onDelete={() => { if (unitModalRec) { setUnitModal(null); void run(() => plan.remove("course_units", unitModalRec.id), tx("मेटियो", "Deleted"), { action: "delete", entityType: "course_unit", entityId: unitModalRec.id, summary: "Unit deleted" }); } }}
           onSave={saveUnit}
           onCancel={() => setUnitModal(null)}
           exportTable={unitModalRec ? unitExport(unitModal.draft, unitModalRec.status, exportCtx) : undefined}
@@ -299,10 +314,10 @@ export default function Plans() {
           title={lessonModalRec ? lessonModal.draft.title : tx("नयाँ पाठ योजना", "New lesson plan")}
           onClose={() => setLessonModal(null)}
           viewContent={lessonModalRec ? <LessonView d={lessonModal.draft} status={lessonModalRec.status} steps={lessonModal.draft.steps.split("\n").map((x) => x.trim()).filter(Boolean)} datePref={datePref} /> : <div />}
-          editContent={<LessonFormFields d={lessonModal.draft} set={(nd) => setLessonModal({ ...lessonModal, draft: nd })} units={plan.units} />}
+          editContent={<LessonFormFields d={lessonModal.draft} set={(nd) => setLessonModal({ ...lessonModal, draft: nd })} units={plan.units} errors={lessonErr} />}
           canEdit={!lessonModalRec || lessonModalRec.status === "draft"}
           canDelete={!!lessonModalRec && lessonModalRec.status === "draft"}
-          onDelete={() => { if (lessonModalRec) { setLessonModal(null); void run(() => plan.remove("lesson_plans", lessonModalRec.id), tx("मेटियो", "Deleted")); } }}
+          onDelete={() => { if (lessonModalRec) { setLessonModal(null); void run(() => plan.remove("lesson_plans", lessonModalRec.id), tx("मेटियो", "Deleted"), { action: "delete", entityType: "lesson_plan", entityId: lessonModalRec.id, summary: "Lesson plan deleted" }); } }}
           onSave={saveLesson}
           onCancel={() => setLessonModal(null)}
           exportTable={lessonModalRec ? lessonExport(lessonModal.draft, lessonModalRec.status, lessonModal.draft.steps.split("\n").map((x) => x.trim()).filter(Boolean), exportCtx) : undefined}

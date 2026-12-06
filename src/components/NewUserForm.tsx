@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { supabase } from "../lib/supabase";
 import { useT } from "../lib/i18n";
+import { newUserSchema, fieldErrors } from "../lib/validators";
+import FieldError from "./common/FieldError";
 
 type Dept = { id: string; name: string; name_en?: string | null };
 
@@ -27,6 +29,7 @@ export default function NewUserForm({
   const [pw, setPw] = useState("");
   const [tempPw, setTempPw] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [errs, setErrs] = useState<Record<string, string>>({});
 
   const needsDept = role === "department_head" || role === "teacher";
   const roles = [
@@ -38,6 +41,11 @@ export default function NewUserForm({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    // Zod: inline त्रुटि; browser alert प्रयोग गरिँदैन
+    const parsed = newUserSchema.safeParse({ email, fullName, password: pw });
+    const found = parsed.success ? {} : fieldErrors(parsed.error);
+    setErrs(found);
+    if (Object.keys(found).length > 0) return;
     setMsg("");
     setTempPw(null);
     setBusy(true);
@@ -70,10 +78,16 @@ export default function NewUserForm({
   };
 
   return (
-    <form onSubmit={submit} className="card grid gap-3 sm:grid-cols-2">
+    <form onSubmit={submit} noValidate className="card grid gap-3 sm:grid-cols-2">
       <div className="font-semibold sm:col-span-2">{tx("नयाँ user बनाउनुहोस्", "Create a new user")}</div>
-      <input className="field" type="email" required placeholder={tx("इमेल", "Email")} value={email} onChange={(e) => setEmail(e.target.value)} />
-      <input className="field" required placeholder={tx("पूरा नाम", "Full name")} value={fullName} onChange={(e) => setFullName(e.target.value)} />
+      <div>
+        <input className="field" type="email" aria-invalid={!!errs.email} placeholder={tx("इमेल", "Email")} value={email} onChange={(e) => setEmail(e.target.value)} />
+        <FieldError code={errs.email} />
+      </div>
+      <div>
+        <input className="field" aria-invalid={!!errs.fullName} placeholder={tx("पूरा नाम", "Full name")} value={fullName} onChange={(e) => setFullName(e.target.value)} />
+        <FieldError code={errs.fullName} />
+      </div>
       <input className="field" placeholder={tx("फोन (वैकल्पिक)", "Phone (optional)")} value={phone} onChange={(e) => setPhone(e.target.value)} />
       <select className="field" value={role} onChange={(e) => setRole(e.target.value)}>
         {roles.map((r) => <option key={r.v} value={r.v}>{r.l}</option>)}
@@ -82,7 +96,10 @@ export default function NewUserForm({
         <option value="">{needsDept ? tx("विभाग छान्नुहोस् (अनिवार्य)", "Select department (required)") : tx("विभाग (आवश्यक छैन)", "Department (not required)")}</option>
         {depts.map((d) => <option key={d.id} value={d.id}>{pick(d.name, d.name_en)}</option>)}
       </select>
-      <input className="field sm:col-span-2" type="text" autoComplete="off" placeholder={tx("अस्थायी पासवर्ड (खाली छोडे स्वतः बन्छ, कम्तीमा ८ अक्षर)", "Temporary password (leave blank to auto-generate, min 8 chars)")} value={pw} onChange={(e) => setPw(e.target.value)} />
+      <div className="sm:col-span-2">
+        <input className="field" type="text" autoComplete="off" aria-invalid={!!errs.password} placeholder={tx("अस्थायी पासवर्ड (खाली छोडे स्वतः बन्छ, कम्तीमा ८ अक्षर)", "Temporary password (leave blank to auto-generate, min 8 chars)")} value={pw} onChange={(e) => setPw(e.target.value)} />
+        <FieldError code={errs.password} />
+      </div>
       <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
         <button className="btn" disabled={busy}>{tx("user बनाउनुहोस्", "Create user")}</button>
       </div>

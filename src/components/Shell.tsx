@@ -23,6 +23,7 @@ export default function Shell() {
     { to: "/diary", ne: "दैनिक डायरी", en: "Daily diary", short: "D", show: can.teacher },
     { to: "/plans", ne: "शिक्षण योजना", en: "Teaching plans", short: "P", show: can.teacher || can.deptHead || can.campusAdmin },
     { to: "/students", ne: "विद्यार्थी", en: "Students", short: "S", show: can.campusAdmin || can.deptHead },
+    { to: "/audit", ne: "गतिविधि अभिलेख", en: "Audit logs", short: "L", show: can.campusAdmin || can.deptHead },
     { to: "/calendar", ne: "वार्षिक भित्तेपात्रो", en: "Annual calendar", short: "C", show: true },
     { to: "/account", ne: "मेरो खाता", en: "My account", short: "A", show: true },
     { to: "/superadmins", ne: "सुपर एडमिन", en: "Super admins", short: "U", show: can.superAdmin },

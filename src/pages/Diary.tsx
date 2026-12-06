@@ -4,8 +4,10 @@ import { Plus, AlertTriangle, RefreshCw } from "lucide-react";
 import { useT } from "../lib/i18n";
 import { useAuthStore } from "../lib/store";
 import { adIsoToBs, displayDate } from "../lib/dates";
-import { useDiary, bsFromIso, isEditable, todayIso, type DiaryDraft, type DiaryEntry, type DiaryErrorKey } from "../hooks/useDiary";
+import { useDiary, bsFromIso, isEditable, isValidBs, todayIso, type DiaryDraft, type DiaryEntry, type DiaryErrorKey } from "../hooks/useDiary";
 import DiaryEntryForm from "../components/diary/DiaryEntryForm";
+import { diarySchema, fieldErrors } from "../lib/validators";
+import { logAudit } from "../lib/audit";
 import DiaryFilters, { type Option } from "../components/diary/DiaryFilters";
 import DiaryTable from "../components/diary/DiaryTable";
 import DiaryMobileCards from "../components/diary/DiaryMobileCards";
@@ -44,6 +46,7 @@ export default function Diary() {
   const [formOpen, setFormOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
   const [search, setSearch] = useState("");
   const [month, setMonth] = useState(currentYm);
   const [classFilter, setClassFilter] = useState("");
@@ -141,6 +144,16 @@ export default function Diary() {
   };
 
   const submit = async () => {
+    // Zod: फिल्ड-स्तरीय त्रुटि पहिले देखाउने
+    const parsed = diarySchema.safeParse({
+      classSubjectId: draft.classSubjectId, topic: draft.topic, lh: draft.lh,
+      totalStudents: draft.totalStudents, presentCount: draft.presentCount, absentCount: draft.absentCount,
+    });
+    const errs: Record<string, string> = parsed.success ? {} : fieldErrors(parsed.error);
+    if (!isValidBs(draft.bs)) errs.bs = "REQUIRED";
+    setFieldErr(errs);
+    if (Object.keys(errs).length > 0) return;
+
     setBusy(true);
     setErrorText(null);
     const result = await diary.saveEntry(draft, editingId);
@@ -149,6 +162,7 @@ export default function Diary() {
       setErrorText(errorMessage(result));
       return;
     }
+    void logAudit({ action: editingId ? "update" : "create", entityType: "diary", entityId: editingId, summary: `Diary entry ${editingId ? "updated" : "created"} · LH ${draft.lh}` });
     toast.success(editingId ? tx("डायरी अपडेट भयो", "Entry updated") : tx("डायरी सेभ भयो", "Entry saved"));
     closeForm();
   };
@@ -157,7 +171,10 @@ export default function Diary() {
     if (!confirm(tx("यो डायरी मेटाउने?", "Delete this entry?"))) return;
     const result = await diary.deleteEntry(id);
     if (result) toast.error(result);
-    else toast.success(tx("मेटियो", "Deleted"));
+    else {
+      toast.success(tx("मेटियो", "Deleted"));
+      void logAudit({ action: "delete", entityType: "diary", entityId: id, summary: "Diary entry deleted" });
+    }
     setViewRow(null);
   };
 
@@ -195,6 +212,7 @@ export default function Diary() {
           busy={busy}
           editing={editingId !== null}
           errorText={errorText}
+          errors={fieldErr}
         />
       )}
 

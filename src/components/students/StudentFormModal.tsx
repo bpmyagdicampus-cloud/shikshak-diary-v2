@@ -1,6 +1,7 @@
 import { useT } from "../../lib/i18n";
 import RecordModal from "../common/RecordModal";
 import PlanField from "../plans/PlanField";
+import FieldError from "../common/FieldError";
 import type { ClassLite, SectionLite, StudentDraft } from "./studentTypes";
 
 /** विद्यार्थी थप्ने/सम्पादन फारम (RecordModal भित्र). थप्दा कक्षा/सेक्सन पनि छान्छ. */
@@ -13,13 +14,14 @@ interface Props {
   classes: ClassLite[];
   sections: SectionLite[];
   saving: boolean;
+  errors?: Record<string, string>;
   onSave: () => Promise<boolean>;
   onClose: () => void;
 }
 
 const INPUT = "field text-base md:text-sm";
 
-export default function StudentFormModal({ open, mode, draft, onDraft, classes, sections, onSave, onClose }: Props) {
+export default function StudentFormModal({ open, mode, draft, onDraft, classes, sections, onSave, onClose, errors = {} }: Props) {
   const { tx } = useT();
   if (!open) return null;
   const secOpts = sections.filter((s) => s.class_id === draft.classId);
@@ -29,14 +31,17 @@ export default function StudentFormModal({ open, mode, draft, onDraft, classes, 
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <div className="sm:col-span-2">
         <PlanField label={tx("पूरा नाम *", "Full name *")}>
-          <input className={INPUT} value={draft.name} onChange={(e) => set({ name: e.target.value })} />
+          <input className={INPUT} value={draft.name} aria-invalid={!!errors.name} onChange={(e) => set({ name: e.target.value })} />
+          <FieldError code={errors.name} />
         </PlanField>
       </div>
       <PlanField label={tx("रोल नं", "Roll no")}>
         <input className={INPUT} value={draft.roll} onChange={(e) => set({ roll: e.target.value })} />
+        <FieldError code={errors.roll} />
       </PlanField>
       <PlanField label={tx("फोन", "Phone")}>
         <input className={INPUT} inputMode="tel" value={draft.phone} onChange={(e) => set({ phone: e.target.value })} />
+        <FieldError code={errors.phone} />
       </PlanField>
       <div className="sm:col-span-2">
         <PlanField label={tx("ठेगाना", "Address")}>
@@ -48,6 +53,7 @@ export default function StudentFormModal({ open, mode, draft, onDraft, classes, 
       </PlanField>
       <PlanField label={tx("अभिभावकको फोन", "Guardian phone")}>
         <input className={INPUT} inputMode="tel" value={draft.guardianPhone} onChange={(e) => set({ guardianPhone: e.target.value })} />
+        <FieldError code={errors.guardianPhone} />
       </PlanField>
       {mode === "add" && (
         <>

@@ -1,6 +1,7 @@
 import { useT } from "../../lib/i18n";
 import BsDateInput from "../common/BsDateInput";
 import PlanField from "./PlanField";
+import FieldError from "../common/FieldError";
 import type { UnitDraft, LessonDraft, UnitRow } from "../../hooks/usePlanning";
 
 /** एकाइ र पाठ योजनाका फारम फिल्डहरू (modal भित्र प्रयोग हुने) */
@@ -8,13 +9,14 @@ import type { UnitDraft, LessonDraft, UnitRow } from "../../hooks/usePlanning";
 const INPUT = "field text-base md:text-sm";
 const AREA = `${INPUT} min-h-20 leading-relaxed`;
 
-export function UnitFormFields({ d, set }: { d: UnitDraft; set: (nd: UnitDraft) => void }) {
+export function UnitFormFields({ d, set, errors = {} }: { d: UnitDraft; set: (nd: UnitDraft) => void; errors?: Record<string, string> }) {
   const { tx } = useT();
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <div className="sm:col-span-2">
         <PlanField label={tx("एकाइको नाम *", "Unit name *")}>
-          <input className={INPUT} value={d.title} onChange={(e) => set({ ...d, title: e.target.value })} />
+          <input className={INPUT} value={d.title} aria-invalid={!!errors.title} onChange={(e) => set({ ...d, title: e.target.value })} />
+          <FieldError code={errors.title} />
         </PlanField>
       </div>
       <div className="sm:col-span-2">
@@ -24,10 +26,11 @@ export function UnitFormFields({ d, set }: { d: UnitDraft; set: (nd: UnitDraft) 
       </div>
       <PlanField label={tx("पढाउने घण्टा (LH)", "Lecture hours (LH)")}>
         <input className={INPUT} type="number" min={0} step={0.5} inputMode="decimal" value={d.plannedLh} onChange={(e) => set({ ...d, plannedLh: Number(e.target.value) })} />
+        <FieldError code={errors.plannedLh} />
       </PlanField>
       <div className="hidden sm:block" />
       <BsDateInput label={tx("सुरु मिति", "From")} value={d.startDate} onChange={(iso) => set({ ...d, startDate: iso })} />
-      <BsDateInput label={tx("अन्त्य मिति", "To")} value={d.endDate} onChange={(iso) => set({ ...d, endDate: iso })} />
+      <div><BsDateInput label={tx("अन्त्य मिति", "To")} value={d.endDate} onChange={(iso) => set({ ...d, endDate: iso })} /><FieldError code={errors.endDate} /></div>
       <div className="sm:col-span-2">
         <PlanField label={tx("शिक्षण विधि", "Teaching methods")}>
           <textarea className={AREA} value={d.methods} onChange={(e) => set({ ...d, methods: e.target.value })} />
@@ -47,7 +50,7 @@ export function UnitFormFields({ d, set }: { d: UnitDraft; set: (nd: UnitDraft) 
   );
 }
 
-export function LessonFormFields({ d, set, units }: { d: LessonDraft; set: (nd: LessonDraft) => void; units: UnitRow[] }) {
+export function LessonFormFields({ d, set, units, errors = {} }: { d: LessonDraft; set: (nd: LessonDraft) => void; units: UnitRow[]; errors?: Record<string, string> }) {
   const { tx } = useT();
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -60,11 +63,13 @@ export function LessonFormFields({ d, set, units }: { d: LessonDraft; set: (nd: 
       <BsDateInput label={tx("मिति", "Date")} value={d.planDate} onChange={(iso) => set({ ...d, planDate: iso })} />
       <div className="sm:col-span-2">
         <PlanField label={tx("पाठको शीर्षक *", "Lesson title *")}>
-          <input className={INPUT} value={d.title} onChange={(e) => set({ ...d, title: e.target.value })} />
+          <input className={INPUT} value={d.title} aria-invalid={!!errors.title} onChange={(e) => set({ ...d, title: e.target.value })} />
+          <FieldError code={errors.title} />
         </PlanField>
       </div>
       <PlanField label="LH">
         <input className={INPUT} type="number" min={0.5} max={12} step={0.5} inputMode="decimal" value={d.lh} onChange={(e) => set({ ...d, lh: Number(e.target.value) })} />
+        <FieldError code={errors.lh} />
       </PlanField>
       <PlanField label={tx("उद्देश्य", "Objectives")}>
         <textarea className={AREA} value={d.objectives} onChange={(e) => set({ ...d, objectives: e.target.value })} />

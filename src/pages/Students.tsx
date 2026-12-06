@@ -15,6 +15,8 @@ import StudentImportModal from "../components/students/StudentImportModal";
 import StudentViewContent from "../components/students/StudentViewContent";
 import { applyStudentFilter, EMPTY_FILTER, type StudentFilterState } from "../components/students/studentFilter";
 import { blankDraft, type StudentAction, type StudentDraft, type StudentRow } from "../components/students/studentTypes";
+import { studentSchema, fieldErrors } from "../lib/validators";
+import { logAudit } from "../lib/audit";
 
 /** विद्यार्थी पृष्ठ (container): डाटा logic → useStudents; प्रस्तुति → components/students */
 
@@ -30,6 +32,7 @@ export default function Students() {
   const [importOpen, setImportOpen] = useState(false);
   const [checked, setChecked] = useState<ImportChecked[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [formErr, setFormErr] = useState<Record<string, string>>({});
 
   const filtered = useMemo(() => applyStudentFilter(s.rows, filter), [s.rows, filter]);
 
@@ -45,25 +48,37 @@ export default function Students() {
       onClick: () => void (async () => {
         const err = await s.toggleSqc(r);
         if (err) toast.error(err.includes("दुई") || err.includes("At most") ? tx("एउटा कक्षामा दुईजनासम्म मात्र SQC प्रतिनिधि हुन सक्छ।", "At most two SQC representatives per class.") : err);
-        else toast.success(r.isSqcRep ? tx("SQC प्रतिनिधि हटाइयो", "SQC rep removed") : tx("SQC प्रतिनिधि बनाइयो", "SQC rep set"));
+        else {
+          toast.success(r.isSqcRep ? tx("SQC प्रतिनिधि हटाइयो", "SQC rep removed") : tx("SQC प्रतिनिधि बनाइयो", "SQC rep set"));
+          void logAudit({ action: "sqc_set", entityType: "student", entityId: r.id, summary: `SQC representative ${r.isSqcRep ? "removed" : "set"} for ${r.code}` });
+        }
       })(),
     });
     acts.push({
       key: "login",
       label: r.loginRequested ? tx("लगइन माग रद्द", "Cancel login request") : tx("लगइन माग्नुहोस्", "Request login"),
-      onClick: () => void s.patch(r.id, { login_requested: !r.loginRequested }, tx("सेभ भयो", "Saved")),
+      onClick: () => {
+        void s.patch(r.id, { login_requested: !r.loginRequested }, tx("सेभ भयो", "Saved"));
+        void logAudit({ action: "login_request", entityType: "student", entityId: r.id, summary: `Login ${r.loginRequested ? "request cancelled" : "requested"} for ${r.code}` });
+      },
     });
     acts.push({
       key: "toggle",
       label: r.active ? tx("निष्क्रिय गर्नुहोस्", "Deactivate") : tx("सक्रिय गर्नुहोस्", "Activate"),
-      onClick: () => void s.patch(r.id, { is_active: !r.active }, tx("सेभ भयो", "Saved")),
+      onClick: () => {
+        void s.patch(r.id, { is_active: !r.active }, tx("सेभ भयो", "Saved"));
+        void logAudit({ action: "update", entityType: "student", entityId: r.id, summary: `Student ${r.code} ${r.active ? "deactivated" : "activated"}` });
+      },
     });
     acts.push({
       key: "delete",
       label: tx("मेटाउनुहोस्", "Delete"),
       danger: true,
       onClick: () => {
-        if (confirm(tx(`${r.name} (${r.code}) हटाउने?`, `Delete ${r.name} (${r.code})?`))) void s.removeStudent(r, tx("हटाइयो", "Deleted"));
+        if (confirm(tx(`${r.name} (${r.code}) हटाउने?`, `Delete ${r.name} (${r.code})?`))) {
+          void s.removeStudent(r, tx("हटाइयो", "Deleted"));
+          void logAudit({ action: "delete", entityType: "student", entityId: r.id, summary: `Student ${r.code} removed` });
+        }
       },
     });
     return acts;
@@ -71,15 +86,25 @@ export default function Students() {
 
   const saveForm = async (): Promise<boolean> => {
     if (!form) return false;
+    // Zod: फिल्ड-स्तरीय त्रुटि
+    const parsed = studentSchema.safeParse({ name: form.draft.name, roll: form.draft.roll, phone: form.draft.phone, guardianPhone: form.draft.guardianPhone });
+    const found = parsed.success ? {} : fieldErrors(parsed.error);
+    setFormErr(found);
+    if (Object.keys(found).length > 0) return false;
     setBusy(true);
     let ok = false;
     if (form.mode === "add") {
       const err = await s.addStudent(form.draft);
       if (err === "name") toast.error(tx("नाम लेख्नुहोस्।", "Enter the name."));
       else if (err) toast.error(err);
-      else { toast.success(tx("विद्यार्थी थपियो", "Student added")); ok = true; }
+      else {
+        toast.success(tx("विद्यार्थी थपियो", "Student added"));
+        void logAudit({ action: "create", entityType: "student", entityId: null, summary: "Student added" });
+        ok = true;
+      }
     } else if (form.id) {
       ok = await s.saveEdit(form.id, form.draft, tx("सेभ भयो", "Saved"));
+      if (ok) void logAudit({ action: "update", entityType: "student", entityId: form.id, summary: "Student details updated" });
     }
     setBusy(false);
     if (ok) setForm(null);
@@ -101,6 +126,7 @@ export default function Students() {
     try {
       const n = await s.runImport(valid);
       toast.success(tx(`${n} विद्यार्थी आयात भयो`, `${n} student(s) imported`));
+      void logAudit({ action: "import", entityType: "student", entityId: null, summary: `${n} student(s) imported from Excel` });
       setChecked(null);
       setImportOpen(false);
     } catch (e) {
@@ -194,6 +220,7 @@ export default function Students() {
           classes={s.activeClasses}
           sections={s.activeSections}
           saving={busy}
+          errors={formErr}
           onSave={saveForm}
           onClose={() => setForm(null)}
         />

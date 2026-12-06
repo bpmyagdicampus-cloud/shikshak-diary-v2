@@ -4,6 +4,7 @@ import { useT } from "../../lib/i18n";
 import { bsToAdIso } from "../../lib/dates";
 import { bsFromIso, isValidBs, CLASS_ACTIVITIES, MAX_LH, type DiaryDraft, type MyClassSubject } from "../../hooks/useDiary";
 import BsDateInput from "../common/BsDateInput";
+import FieldError from "../common/FieldError";
 
 /** डायरी फारम (UI_RULES.md §5): खण्ड, touch-friendly inputs, Indigo submit */
 
@@ -16,6 +17,7 @@ export interface DiaryEntryFormProps {
   busy: boolean;
   editing: boolean;
   errorText: string | null;
+  errors?: Record<string, string>;
 }
 
 const INPUT = "field text-base md:text-sm";
@@ -34,7 +36,7 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
   );
 }
 
-export default function DiaryEntryForm({ options, draft, onChange, onSubmit, onCancel, busy, editing, errorText }: DiaryEntryFormProps) {
+export default function DiaryEntryForm({ options, draft, onChange, onSubmit, onCancel, busy, editing, errorText, errors = {} }: DiaryEntryFormProps) {
   const { tx, pick } = useT();
   const [moreOpen, setMoreOpen] = useState(false);
 
@@ -70,12 +72,14 @@ export default function DiaryEntryForm({ options, draft, onChange, onSubmit, onC
                 <option key={o.id} value={o.id}>{pick(o.classNameNe, o.classNameEn)} · {pick(o.subjectNameNe, o.subjectNameEn)}</option>
               ))}
             </select>
+            <FieldError code={errors.classSubjectId} />
             {options.length === 0 && <p className="helper mt-1.5">{tx("तपाईंलाई कुनै कक्षा-विषय तोकिएको छैन।", "No class-subjects are assigned to you.")}</p>}
           </div>
           <BsDateInput label={tx("मिति (BS) *", "Date (BS) *")} value={bsIso} onChange={setDateIso} />
           <div>
             <label className={LABEL} htmlFor="diary-lh">{tx("पढाएका घण्टा (LH) *", "Lecture hours (LH) *")}</label>
             <input id="diary-lh" className={INPUT} type="number" min={0.5} max={MAX_LH} step={0.5} required value={draft.lh} onChange={(e) => onChange({ lh: Number(e.target.value) })} />
+            <FieldError code={errors.lh} />
           </div>
         </div>
       </Section>
@@ -90,6 +94,7 @@ export default function DiaryEntryForm({ options, draft, onChange, onSubmit, onC
           <div>
             <label className={LABEL} htmlFor="diary-topic">{tx("पढाएको शीर्षक *", "Topic taught *")}</label>
             <input id="diary-topic" className={INPUT} required value={draft.topic} onChange={(e) => onChange({ topic: e.target.value })} />
+            <FieldError code={errors.topic} />
           </div>
         </div>
         <div>
@@ -123,6 +128,7 @@ export default function DiaryEntryForm({ options, draft, onChange, onSubmit, onC
           <div>
             <label className={LABEL} htmlFor="diary-present">{tx("उपस्थित", "Present")}</label>
             <input id="diary-present" className={INPUT} type="number" min={0} inputMode="numeric" value={draft.presentCount} onChange={(e) => onChange({ presentCount: Number(e.target.value) })} />
+            <FieldError code={errors.presentCount} />
           </div>
           <div>
             <label className={LABEL} htmlFor="diary-absent">{tx("अनुपस्थित", "Absent")}</label>
