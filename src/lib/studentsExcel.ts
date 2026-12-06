@@ -80,3 +80,42 @@ export function downloadStudentTemplate(): void {
   XLSX.utils.book_append_sheet(wb, ws, "Students");
   XLSX.writeFile(wb, "students-template.xlsx");
 }
+
+/** हालको फिल्टर अनुसारका विद्यार्थी Excel मा निकाल्ने */
+export interface ExportStudentRow {
+  code: string;
+  name: string;
+  roll: string;
+  yearLabel: string;
+  classLabel: string;
+  sectionLabel: string;
+  phone: string;
+  address: string;
+  guardianName: string;
+  guardianPhone: string;
+  active: boolean;
+  isSqcRep: boolean;
+  hasLogin: boolean;
+}
+
+export function exportStudents(rows: ExportStudentRow[], fileName: string): void {
+  const data = rows.map((r) => ({
+    "Student ID": r.code,
+    Name: r.name,
+    "Roll no": r.roll,
+    "Academic year": r.yearLabel,
+    Class: r.classLabel,
+    Section: r.sectionLabel,
+    Phone: r.phone,
+    Address: r.address,
+    "Guardian name": r.guardianName,
+    "Guardian phone": r.guardianPhone,
+    Status: r.active ? "Active" : "Inactive",
+    "SQC representative": r.isSqcRep ? "yes" : "no",
+    "Has login": r.hasLogin ? "yes" : "no",
+  }));
+  const ws = XLSX.utils.json_to_sheet(data);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Students");
+  XLSX.writeFile(wb, `${fileName}.xlsx`);
+}

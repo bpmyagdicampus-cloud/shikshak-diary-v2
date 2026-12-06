@@ -1,0 +1,214 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { supabase } from "../lib/supabase";
+import { useAuthStore } from "../lib/store";
+import { asRows, writeOp } from "../lib/crud";
+import { parseStudentFile, type ImportRow } from "../lib/studentsExcel";
+import { type ClassLite, type SectionLite, type StudentDraft, type StudentRow, type YearLite } from "../components/students/studentTypes";
+
+/** विद्यार्थी डाटा logic: लोड, थप्ने, सम्पादन, SQC, लगइन माग, सक्रिय/निष्क्रिय, मेटाउने, Excel import.
+ *  Supabase query उस्तै; केवल ठाउँ सरेको। */
+
+interface RowDb {
+  id: string; student_code: string; full_name: string; roll_no: string | null; address: string; phone: string;
+  guardian_name: string; guardian_phone: string; login_requested: boolean; user_id: string | null; is_active: boolean;
+}
+
+export interface ImportChecked { row: ImportRow; error: string | null }
+
+export function useStudents() {
+  const orgId = useAuthStore((s) => s.currentCampusId);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [years, setYears] = useState<YearLite[]>([]);
+  const [classes, setClasses] = useState<ClassLite[]>([]);
+  const [sections, setSections] = useState<SectionLite[]>([]);
+  const [rows, setRows] = useState<StudentRow[]>([]);
+
+  const activeYearId = useMemo(() => years.find((y) => y.is_active)?.id ?? null, [years]);
+  const activeClasses = useMemo(() => classes.filter((c) => c.academic_year_id === activeYearId), [classes, activeYearId]);
+  const activeSections = useMemo(() => sections.filter((s) => activeClasses.some((c) => c.id === s.class_id)), [sections, activeClasses]);
+
+  const refresh = useCallback(async () => {
+    if (!orgId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const y = await supabase.from("academic_years").select("id,name,is_active").eq("org_id", orgId).is("archived_at", null).order("name");
+      if (y.error) throw new Error(y.error.message);
+      const yl = asRows<YearLite>(y.data);
+      setYears(yl);
+
+      const c = await supabase.from("classes").select("id,name,academic_year_id").eq("org_id", orgId).is("archived_at", null).order("name");
+      if (c.error) throw new Error(c.error.message);
+      const cl = asRows<ClassLite>(c.data);
+      setClasses(cl);
+      let sl: SectionLite[] = [];
+      if (cl.length) {
+        const s = await supabase.from("sections").select("id,name,class_id").in("class_id", cl.map((x) => x.id)).is("archived_at", null).order("name");
+        if (s.error) throw new Error(s.error.message);
+        sl = asRows<SectionLite>(s.data);
+      }
+      setSections(sl);
+
+      const st = await supabase
+        .from("students")
+        .select("id,student_code,full_name,roll_no,address,phone,guardian_name,guardian_phone,login_requested,user_id,is_active")
+        .eq("org_id", orgId)
+        .order("student_code");
+      if (st.error) throw new Error(st.error.message);
+      const db = asRows<RowDb>(st.data);
+      const ids = db.map((r) => r.id);
+      const ss = ids.length ? await supabase.from("section_students").select("student_id,section_id,is_sqc_rep").in("student_id", ids) : { data: [], error: null };
+      if (ss.error) throw new Error(ss.error.message);
+      const link = new Map<string, { section_id: string; is_sqc_rep: boolean }>();
+      asRows<{ student_id: string; section_id: string; is_sqc_rep: boolean }>(ss.data).forEach((x) => link.set(x.student_id, { section_id: x.section_id, is_sqc_rep: x.is_sqc_rep }));
+
+      const yearName = new Map(yl.map((y) => [y.id, y.name]));
+      setRows(
+        db.map((r) => {
+          const l = link.get(r.id) ?? null;
+          const sec = l ? sl.find((x) => x.id === l.section_id) : undefined;
+          const cls = sec ? cl.find((x) => x.id === sec.class_id) : undefined;
+          const yId = cls?.academic_year_id ?? null;
+          return {
+            id: r.id, code: r.student_code, name: r.full_name, roll: r.roll_no ?? "", address: r.address, phone: r.phone,
+            guardianName: r.guardian_name, guardianPhone: r.guardian_phone, loginRequested: r.login_requested, hasLogin: !!r.user_id, active: r.is_active,
+            classId: cls?.id ?? null, sectionId: l?.section_id ?? null, yearId: yId,
+            classLabel: cls?.name ?? "", sectionLabel: sec?.name ?? "", yearLabel: yId ? (yearName.get(yId) ?? "") : "",
+            isSqcRep: l?.is_sqc_rep ?? false,
+          };
+        })
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unknown error");
+    } finally {
+      setLoading(false);
+    }
+  }, [orgId]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const nextCode = async (): Promise<string> => {
+    const { data } = await supabase.from("students").select("student_code").eq("org_id", orgId ?? "");
+    const max = asRows<{ student_code: string }>(data).reduce((m, r) => Math.max(m, Number(r.student_code.replace(/\D/g, "")) || 0), 0);
+    return `ST${String(max + 1).padStart(5, "0")}`;
+  };
+
+  const addStudent = async (d: StudentDraft): Promise<string | null> => {
+    if (!orgId) return "no campus";
+    if (!d.name.trim()) return "name";
+    const code = await nextCode();
+    const ins = await supabase
+      .from("students")
+      .insert({
+        org_id: orgId, student_code: code, full_name: d.name.trim(), roll_no: d.roll.trim() || null,
+        address: d.address.trim(), phone: d.phone.trim(), guardian_name: d.guardianName.trim(), guardian_phone: d.guardianPhone.trim(),
+        login_requested: d.loginRequested,
+      })
+      .select("id")
+      .single();
+    if (ins.error) return ins.error.message;
+    const sid = (ins.data as { id: string }).id;
+    if (d.sectionId) {
+      const link = await supabase.from("section_students").insert({ section_id: d.sectionId, student_id: sid });
+      if (link.error) return link.error.message;
+    }
+    await refresh();
+    return null;
+  };
+
+  const saveEdit = async (id: string, d: StudentDraft, okMsg: string): Promise<boolean> => {
+    const ok = await writeOp(
+      () =>
+        supabase.from("students").update({
+          full_name: d.name.trim(), roll_no: d.roll.trim() || null, address: d.address.trim(), phone: d.phone.trim(),
+          guardian_name: d.guardianName.trim(), guardian_phone: d.guardianPhone.trim(),
+        }).eq("id", id),
+      okMsg
+    );
+    if (ok) await refresh();
+    return ok;
+  };
+
+  const patch = async (id: string, values: Record<string, unknown>, okMsg: string) => {
+    await writeOp(() => supabase.from("students").update(values).eq("id", id), okMsg);
+    await refresh();
+  };
+
+  /** SQC प्रतिनिधि: कक्षामा अधिकतम २ — database trigger ले सीमा जाँच्छ */
+  const toggleSqc = async (s: StudentRow): Promise<string | null> => {
+    if (!s.sectionId) return "section";
+    const res = await supabase.from("section_students").update({ is_sqc_rep: !s.isSqcRep }).eq("section_id", s.sectionId).eq("student_id", s.id);
+    if (res.error) return res.error.message;
+    await refresh();
+    return null;
+  };
+
+  const removeStudent = async (s: StudentRow, okMsg: string) => {
+    await writeOp(() => supabase.from("students").delete().eq("id", s.id), okMsg);
+    await refresh();
+  };
+
+  /** Excel पूर्वावलोकन: सक्रिय वर्षको कक्षा/सेक्सनसँग मिलान */
+  const prepareImport = async (file: File): Promise<ImportChecked[]> => {
+    const rowsIn = await parseStudentFile(file);
+    const existing = new Map<string, Set<string>>();
+    const sr = await supabase.from("section_students").select("section_id,students(roll_no)");
+    asRows<{ section_id: string; students: { roll_no: string | null } | null }>(sr.data).forEach((x) => {
+      const set = existing.get(x.section_id) ?? new Set<string>();
+      if (x.students?.roll_no) set.add(x.students.roll_no);
+      existing.set(x.section_id, set);
+    });
+    const seen = new Set<string>();
+    return rowsIn.map((row) => {
+      let error: string | null = null;
+      const cls = activeClasses.find((c) => c.name.trim().toLowerCase() === row.className.trim().toLowerCase());
+      if (!row.name) error = "name";
+      else if (!cls) error = `class:${row.className || "—"}`;
+      else {
+        const secs = activeSections.filter((s) => s.class_id === cls.id);
+        const sec = row.sectionName ? secs.find((s) => s.name.trim().toLowerCase() === row.sectionName.trim().toLowerCase()) : secs.length === 1 ? secs[0] : undefined;
+        if (!sec) error = "section";
+        else if (row.rollNo) {
+          const key = `${sec.id}|${row.rollNo}`;
+          if (existing.get(sec.id)?.has(row.rollNo) || seen.has(key)) error = "roll";
+          seen.add(key);
+        }
+      }
+      return { row, error };
+    });
+  };
+
+  const runImport = async (valid: ImportChecked[]): Promise<number> => {
+    if (!orgId) return 0;
+    const { data } = await supabase.from("students").select("student_code").eq("org_id", orgId);
+    let n = asRows<{ student_code: string }>(data).reduce((m, r) => Math.max(m, Number(r.student_code.replace(/\D/g, "")) || 0), 0);
+    const toInsert = valid.map(({ row }) => {
+      n += 1;
+      return {
+        org_id: orgId, student_code: `ST${String(n).padStart(5, "0")}`, full_name: row.name, roll_no: row.rollNo || null,
+        address: row.address, phone: row.phone, guardian_name: row.guardianName, guardian_phone: row.guardianPhone, login_requested: row.loginRequested,
+      };
+    });
+    const ins = await supabase.from("students").insert(toInsert).select("id,student_code");
+    if (ins.error) throw new Error(ins.error.message);
+    const byCode = new Map(asRows<{ id: string; student_code: string }>(ins.data).map((x) => [x.student_code, x.id]));
+    const links = valid.map(({ row }, i) => {
+      const cls = activeClasses.find((c) => c.name.trim().toLowerCase() === row.className.trim().toLowerCase())!;
+      const secs = activeSections.filter((s) => s.class_id === cls.id);
+      const sec = row.sectionName ? secs.find((s) => s.name.trim().toLowerCase() === row.sectionName.trim().toLowerCase())! : secs[0];
+      return { section_id: sec.id, student_id: byCode.get(toInsert[i].student_code)! };
+    });
+    const link = await supabase.from("section_students").insert(links);
+    if (link.error) throw new Error(link.error.message);
+    await refresh();
+    return valid.length;
+  };
+
+  return {
+    loading, error, years, activeYearId, classes, sections, activeClasses, activeSections, rows,
+    reload: refresh, addStudent, saveEdit, patch, toggleSqc, removeStudent, prepareImport, runImport,
+  };
+}
