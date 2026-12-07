@@ -11,6 +11,7 @@ body {
   @apply bg-slate-50 text-slate-700 antialiased font-sans leading-relaxed;
 }
 
+@layer components {
 /* ---- टाइपोग्राफी (§2) ---- */
 /* पृष्ठ शीर्षक (h1) */
 .page-title { @apply text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 leading-snug; }
@@ -61,6 +62,21 @@ body {
 /* ---- Skeleton (§6) ---- */
 .skeleton { @apply animate-pulse rounded bg-slate-200; }
 
+}
+
 /* ---- Scrollbar helpers ---- */
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* ---- Print (A4): केवल प्रतिवेदन छापिन्छ; navigation/sidebar/filter लुक्छन् ---- */
+@media print {
+  @page { size: A4 portrait; margin: 12mm; }
+  body { background: #fff !important; }
+  body * { visibility: hidden !important; }
+  .print-sheet, .print-sheet * { visibility: visible !important; }
+  .print-sheet { position: absolute; left: 0; top: 0; width: 100%; font-family: "Noto Sans Devanagari", "Inter", sans-serif; }
+  .print-sheet table { page-break-inside: auto; }
+  .print-sheet thead { display: table-header-group; }
+  .print-sheet tr { page-break-inside: avoid; }
+  .print-sheet footer { page-break-inside: avoid; }
+}
