@@ -102,3 +102,20 @@ function download(blob: Blob, name: string): void {
   a.click();
   URL.revokeObjectURL(url);
 }
+
+/** CSV: Excel मा सिधै खुल्ने (BOM सहित, UTF-8) */
+export function downloadCsv(t: ExportTable, filename: string): void {
+  const esc = (v: string | number): string => {
+    const str = String(v);
+    return /[",\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+  };
+  const lines: string[] = [];
+  if (t.campus) lines.push(esc(t.campus));
+  lines.push(esc(t.title));
+  t.meta.forEach(([k, v]) => lines.push(`${esc(k)},${esc(v)}`));
+  lines.push("");
+  lines.push(t.headers.map(esc).join(","));
+  t.rows.forEach((r) => lines.push(r.map(esc).join(",")));
+  const blob = new Blob(["\ufeff", lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  download(blob, `${filename}.csv`);
+}
