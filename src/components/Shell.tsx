@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { useT, type Lang } from "../lib/i18n";
+import { BarChart3, type LucideIcon } from "lucide-react";
+import { prefetchRoute } from "../lib/prefetch";
 
 /* UI_RULES.md §3: Desktop = बायाँ sidebar (w-64 / collapse w-16); Mobile = तलको bottom bar */
 
-interface Item { to: string; ne: string; en: string; short: string; show: boolean }
+interface Item { to: string; ne: string; en: string; short: string; show: boolean; icon?: LucideIcon }
 interface Group { key: string; ne: string; en: string; show: boolean; children: Item[] }
 interface Tab { to: string; ne: string; en: string; closable: boolean }
 
@@ -23,6 +25,7 @@ export default function Shell() {
     { to: "/diary", ne: "दैनिक डायरी", en: "Daily diary", short: "D", show: can.teacher },
     { to: "/plans", ne: "शिक्षण योजना", en: "Teaching plans", short: "P", show: can.teacher || can.deptHead || can.campusAdmin },
     { to: "/students", ne: "विद्यार्थी", en: "Students", short: "S", show: can.campusAdmin || can.deptHead },
+    { to: "/reports", ne: "प्रतिवेदन", en: "Reports", short: "R", icon: BarChart3, show: can.campusAdmin || can.deptHead || can.superAdmin },
     { to: "/audit", ne: "गतिविधि अभिलेख", en: "Audit logs", short: "L", show: can.campusAdmin || can.deptHead },
     { to: "/calendar", ne: "वार्षिक भित्तेपात्रो", en: "Annual calendar", short: "C", show: true },
     { to: "/account", ne: "मेरो खाता", en: "My account", short: "A", show: true },
@@ -127,8 +130,8 @@ export default function Shell() {
 
         <nav className="flex-1 space-y-1 overflow-y-auto px-2 py-3">
           {visibleMain.map((i) => (
-            <NavLink key={i.to} to={i.to} end className={linkCls} title={label(i)}>
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-slate-100 text-xs font-semibold text-slate-600">{i.short}</span>
+            <NavLink key={i.to} to={i.to} end className={linkCls} title={label(i)} onMouseEnter={() => prefetchRoute(i.to)} onFocus={() => prefetchRoute(i.to)}>
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-slate-100 text-xs font-semibold text-slate-600">{i.icon ? <i.icon className="h-4 w-4" aria-hidden="true" /> : i.short}</span>
               {!collapsed && <span className="truncate">{label(i)}</span>}
             </NavLink>
           ))}
@@ -147,7 +150,7 @@ export default function Shell() {
                 )}
                 {(open || collapsed) &&
                   g.children.filter((c) => c.show).map((c) => (
-                    <NavLink key={c.to} to={c.to} end className={linkCls} title={label(c)}>
+                    <NavLink key={c.to} to={c.to} end className={linkCls} title={label(c)} onMouseEnter={() => prefetchRoute(c.to)} onFocus={() => prefetchRoute(c.to)}>
                       <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-slate-100 text-[11px] font-semibold text-slate-600">{c.short}</span>
                       {!collapsed && <span className="truncate">{label(c)}</span>}
                     </NavLink>
@@ -221,8 +224,8 @@ export default function Shell() {
       {/* ===== Mobile bottom navigation (< md) ===== */}
       <nav className="fixed inset-x-0 bottom-0 z-30 flex h-16 items-stretch border-t border-slate-200 bg-white md:hidden">
         {visibleMain.slice(0, 4).map((i) => (
-          <NavLink key={i.to} to={i.to} end className={({ isActive }) => `flex flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${isActive ? "text-indigo-700" : "text-slate-500"}`}>
-            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-slate-100 text-xs font-semibold">{i.short}</span>
+          <NavLink key={i.to} to={i.to} end onTouchStart={() => prefetchRoute(i.to)} className={({ isActive }) => `flex flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${isActive ? "text-indigo-700" : "text-slate-500"}`}>
+            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-slate-100 text-xs font-semibold">{i.icon ? <i.icon className="h-4 w-4" aria-hidden="true" /> : i.short}</span>
             <span className="max-w-full truncate px-1">{label(i)}</span>
           </NavLink>
         ))}
@@ -250,9 +253,10 @@ export default function Shell() {
                   key={i.to}
                   type="button"
                   onClick={() => { setMoreOpen(false); navigate(i.to); }}
+                  onTouchStart={() => prefetchRoute(i.to)}
                   className="flex min-h-[44px] w-full items-center gap-3 rounded-lg px-3 text-left text-sm text-slate-700 hover:bg-slate-100"
                 >
-                  <span className="flex h-7 w-7 items-center justify-center rounded-md bg-slate-100 text-xs font-semibold">{i.short}</span>
+                  <span className="flex h-7 w-7 items-center justify-center rounded-md bg-slate-100 text-xs font-semibold">{i.icon ? <i.icon className="h-4 w-4" aria-hidden="true" /> : i.short}</span>
                   {label(i)}
                 </button>
               ))}
