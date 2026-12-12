@@ -5,7 +5,7 @@ import { useT } from "../../lib/i18n";
 import { useAuth } from "../../lib/auth";
 import { useAuthStore } from "../../lib/store";
 import { displayDate } from "../../lib/dates";
-import { downloadExcel, downloadWord } from "../../lib/exporters";
+import { downloadExcel, downloadWord, type ExportTable } from "../../lib/exporters";
 import { blendedExport } from "../../lib/blendedExport";
 import { blendedSchema, fieldErrors } from "../../lib/validators";
 import { useBlendedPlans, emptyBlended, type BlendedDraft, type BlendedPlan } from "../../hooks/useBlendedPlans";
@@ -87,7 +87,7 @@ export default function BlendedTab({ csId, csLabel, campusName, units, canApprov
     .filter((p) => !q || p.title.toLowerCase().includes(q))
     .map((p) => ({ id: p.id, kind: "lesson" as const, title: p.title, dateLabel: displayDate(p.planDate, datePref), lh: 0, status: p.status, actions: actionsFor(p) }));
 
-  const exportList = {
+  const exportList: ExportTable = {
     title: tx("ब्लेन्डेड लर्निङ योजना सूची", "Blended lesson plans"),
     campus: campusName,
     meta: [[tx("कक्षा-विषय", "Class-subject"), csLabel]],
