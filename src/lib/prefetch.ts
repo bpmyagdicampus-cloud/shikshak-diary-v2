@@ -10,6 +10,7 @@ const loaders: Record<string, () => Promise<unknown>> = {
   "/calendar": () => import("../pages/AnnualCalendar"),
   "/account": () => import("../pages/Account"),
   "/reports": () => import("../pages/Reports"),
+  "/records": () => import("../pages/Records"),
   "/audit": () => import("../pages/AuditLogs"),
   "/members": () => import("../pages/Members"),
   "/classes": () => import("../pages/Classes"),

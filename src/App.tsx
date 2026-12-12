@@ -24,6 +24,7 @@ const AnnualCalendar = lazy(() => import("./pages/AnnualCalendar"));
 const AcademicCalendar = lazy(() => import("./pages/AcademicCalendar"));
 const AuditLogs = lazy(() => import("./pages/AuditLogs"));
 const Reports = lazy(() => import("./pages/Reports"));
+const Records = lazy(() => import("./pages/Records"));
 
 function Loading() {
   const { t } = useT();
@@ -97,6 +98,7 @@ export default function App() {
         <Route path="subjects" element={<RequireRole ok={can.campusAdmin || can.deptHead}><Subjects /></RequireRole>} />
         <Route path="members" element={<RequireRole ok={can.campusAdmin}><Members /></RequireRole>} />
         <Route path="years" element={<RequireRole ok={can.campusAdmin}><AcademicYears /></RequireRole>} />
+        <Route path="records" element={<RequireRole ok={can.teacher || can.deptHead || can.campusAdmin}><Records /></RequireRole>} />
         <Route path="reports" element={<RequireRole ok={can.campusAdmin || can.deptHead || can.superAdmin}><Reports /></RequireRole>} />
         <Route path="audit" element={<RequireRole ok={can.campusAdmin || can.deptHead}><AuditLogs /></RequireRole>} />
       </Route>

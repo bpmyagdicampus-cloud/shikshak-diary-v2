@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { useT, type Lang } from "../lib/i18n";
-import { BarChart3, type LucideIcon } from "lucide-react";
+import { BarChart3, ClipboardList, type LucideIcon } from "lucide-react";
 import { prefetchRoute } from "../lib/prefetch";
 
 /* UI_RULES.md §3: Desktop = बायाँ sidebar (w-64 / collapse w-16); Mobile = तलको bottom bar */
@@ -25,6 +25,7 @@ export default function Shell() {
     { to: "/diary", ne: "दैनिक डायरी", en: "Daily diary", short: "D", show: can.teacher },
     { to: "/plans", ne: "शिक्षण योजना", en: "Teaching plans", short: "P", show: can.teacher || can.deptHead || can.campusAdmin },
     { to: "/students", ne: "विद्यार्थी", en: "Students", short: "S", show: can.campusAdmin || can.deptHead },
+    { to: "/records", ne: "रेकर्ड", en: "Records", short: "E", icon: ClipboardList, show: can.teacher || can.deptHead || can.campusAdmin },
     { to: "/reports", ne: "प्रतिवेदन", en: "Reports", short: "R", icon: BarChart3, show: can.campusAdmin || can.deptHead || can.superAdmin },
     { to: "/audit", ne: "गतिविधि अभिलेख", en: "Audit logs", short: "L", show: can.campusAdmin || can.deptHead },
     { to: "/calendar", ne: "वार्षिक भित्तेपात्रो", en: "Annual calendar", short: "C", show: true },

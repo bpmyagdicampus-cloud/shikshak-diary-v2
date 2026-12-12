@@ -87,3 +87,11 @@ export function fieldErrors(err: z.ZodError): Record<string, ErrCode> {
   }
   return out;
 }
+
+/* ---- मूल्याङ्कन (Records → Student assessment) ---- */
+export const assessmentSchema = z.object({
+  kind: z.string().min(1, ERR.required),
+  title: z.string().trim().max(200, ERR.tooLong),
+  fullMarks: num(ERR.required).min(0.5, ERR.negative).max(1000, ERR.lhRange),
+  date: z.string().min(1, ERR.required),
+});
