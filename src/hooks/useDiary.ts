@@ -114,6 +114,8 @@ interface DiaryRow {
   activities: string[] | null;
   special_remark: string;
   special_in_monthly: boolean;
+  section_id: string | null;
+  attendance_taken: boolean;
   methods: string;
   student_activities: string;
   student_feedback: string;
