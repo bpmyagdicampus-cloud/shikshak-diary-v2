@@ -46,8 +46,8 @@ export default function AnnualPlanDocument(p: AnnualPlanProps) {
           {tx("शैक्षिक क्यालेन्डर पनि छाप्नुहोस्", "Print annual calendar")}
         </label>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => onExcel(withCal)} className="btn-ghost"><FileSpreadsheet className="h-4 w-4" aria-hidden="true" />Excel</button>
-          <button type="button" onClick={() => onWord(withCal)} className="btn-ghost"><FileText className="h-4 w-4" aria-hidden="true" />Word</button>
+          <button type="button" onClick={() => p.onExcel(withCal)} className="btn-ghost"><FileSpreadsheet className="h-4 w-4" aria-hidden="true" />Excel</button>
+          <button type="button" onClick={() => p.onWord(withCal)} className="btn-ghost"><FileText className="h-4 w-4" aria-hidden="true" />Word</button>
           <button type="button" onClick={() => window.print()} className="btn"><Printer className="h-4 w-4" aria-hidden="true" />{tx("प्रिन्ट / PDF", "Print / PDF")}</button>
         </div>
       </div>
