@@ -22,6 +22,7 @@ import type { PlanAction, PlanRow } from "../components/plans/planTypes";
 import { unitSchema, lessonSchema, fieldErrors } from "../lib/validators";
 import { logAudit, type AuditEvent } from "../lib/audit";
 import { cleanSteps } from "../lib/planSteps";
+import { todayIso } from "../lib/calendarDays";
 import BlendedTab from "../components/plans/BlendedTab";
 import AcademicCalendarTable from "../components/plans/AcademicCalendarTable";
 import AnnualPlanDocument from "../components/plans/AnnualPlanDocument";
@@ -31,7 +32,7 @@ import { downloadExcel, downloadWord, type ExportTable } from "../lib/exporters"
 
 /** शिक्षण योजना: container. Logic र Supabase hook उस्तै; प्रस्तुति घटकहरूमा। */
 
-const emptyUnit = (next: number): UnitDraft => ({ unitNo: next, title: "", topics: "", plannedLh: 0, startDate: "", endDate: "", methods: "", materials: "", assessment: "" });
+const emptyUnit = (next: number): UnitDraft => ({ unitNo: next, title: "", topics: "", plannedLh: 0, startDate: todayIso(), endDate: todayIso(), methods: "", materials: "", assessment: "" });
 const emptyLesson = (): LessonDraft => ({ unitId: "", planDate: new Date().toISOString().slice(0, 10), lh: 1, title: "", objectives: "", steps: "", resources: "", assessment: "" });
 
 interface PendingUnit { id: string; title: string; unit_no: number }
