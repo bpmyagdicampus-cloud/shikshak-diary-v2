@@ -24,6 +24,9 @@ import { logAudit, type AuditEvent } from "../lib/audit";
 import { cleanSteps } from "../lib/planSteps";
 import BlendedTab from "../components/plans/BlendedTab";
 import AcademicCalendarTable from "../components/plans/AcademicCalendarTable";
+import AnnualPlanDocument from "../components/plans/AnnualPlanDocument";
+import { usePlanSignatories } from "../hooks/usePlanSignatories";
+import { useAcademicCalendar } from "../hooks/useAcademicCalendar";
 import { downloadExcel, downloadWord, type ExportTable } from "../lib/exporters";
 
 /** शिक्षण योजना: container. Logic र Supabase hook उस्तै; प्रस्तुति घटकहरूमा। */
@@ -39,6 +42,11 @@ export default function Plans() {
   const orgId = useAuthStore((s) => s.currentCampusId);
   const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
   const campusName = useAuthStore((s) => s.campuses.find((c) => c.id === s.currentCampusId)?.name ?? "");
+  const [org, setOrg] = useState<{ address: string | null } | null>(null);
+  useEffect(() => {
+    if (!orgId) return;
+    supabase.from("organizations").select("address").eq("id", orgId).maybeSingle().then(({ data }) => setOrg((data as { address: string | null } | null) ?? null));
+  }, [orgId]);
   const mine = useMyClassSubjectsForPlan();
   const cal = useCalendarSummary();
 
@@ -52,6 +60,9 @@ export default function Plans() {
   const [unitModal, setUnitModal] = useState<{ id: string | null; draft: UnitDraft; startInEdit: boolean } | null>(null);
   const [lessonModal, setLessonModal] = useState<{ id: string | null; draft: LessonDraft; startInEdit: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [annualOpen, setAnnualOpen] = useState(false);
+  const sign = usePlanSignatories(csId || null);
+  const calendar = useAcademicCalendar(csId || null);
 
   useEffect(() => {
     if (!orgId || !canApprove) return setPending([]);
@@ -215,6 +226,20 @@ export default function Plans() {
   };
 
   const csOptions = mine.items.map((c) => ({ id: c.id, label: csLabel(c.id) }));
+  const annualExport = (withCal: boolean): ExportTable => ({
+    title: tx("वार्षिक शिक्षण योजना", "Annual teaching plan"),
+    campus: campusName,
+    meta: [[tx("शिक्षक", "Teacher"), sign.teacher], [tx("कुल LH", "Total LH"), String(selected?.totalLh ?? 0)]],
+    headers: ["S.N.", tx("एकाइ", "Unit"), tx("मुख्य विषयवस्तु", "Main topics"), "LH", tx("अवधि", "Duration"), tx("विधि र सामग्री", "Methods & materials"), tx("मूल्याङ्कन", "Assessment")],
+    rows: plan.units.map((u, i) => [i + 1, u.title, u.topics || "—", u.plannedLh, [u.startDate ? displayDate(u.startDate, datePref) : "", u.endDate ? displayDate(u.endDate, datePref) : ""].filter(Boolean).join(" – ") || "—", [u.methods, u.materials].filter(Boolean).join(" / ") || "—", u.assessment || "—"]),
+    footer: withCal ? calendar.items.map((c) => `${c.title}: ${displayDate(c.start_date, datePref)} – ${displayDate(c.end_date, datePref)}`).join("  |  ") : undefined,
+    signatures: [
+      { role: tx("विषय शिक्षक", "Subject Teacher"), name: sign.teacher },
+      { role: tx("विभागीय प्रमुख", "Head of Department"), name: sign.hod },
+      { role: tx("क्याम्पस प्रमुख", "Campus Chief"), name: sign.chief },
+    ],
+  });
+
   const listExport = (): ExportTable =>
     tab === "lessons"
       ? {
@@ -243,6 +268,7 @@ export default function Plans() {
         {csId && (tab === "units" || tab === "lessons") && (
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => void printWholePlan()} className="btn-ghost">{tx("सम्पूर्ण योजना प्रिन्ट / PDF", "Print / PDF whole plan")}</button>
+            {tab === "units" && <button type="button" onClick={() => setAnnualOpen(true)} disabled={plan.units.length === 0} className="btn-ghost">{tx("वार्षिक योजना हेर्नुहोस्", "View annual plan")}</button>}
             <button type="button" disabled={listRows.length === 0} onClick={() => downloadExcel(listExport(), tab === "lessons" ? "lesson-plans" : "unit-plans")} className="btn-ghost">Excel</button>
             <button type="button" disabled={listRows.length === 0} onClick={() => downloadWord(listExport(), tab === "lessons" ? "lesson-plans" : "unit-plans")} className="btn-ghost">Word</button>
             <button type="button" onClick={() => tab === "lessons" ? setLessonModal({ id: null, draft: emptyLesson(), startInEdit: true }) : setUnitModal({ id: null, draft: emptyUnit(plan.units.length + 1), startInEdit: true })} className="btn">
@@ -297,6 +323,31 @@ export default function Plans() {
       )}
 
       {tab === "units" && csId && <AcademicCalendarTable csId={csId} />}
+
+      {annualOpen && csId && (
+        <RecordModal
+          open
+          title={tx("वार्षिक शिक्षण योजना", "Annual teaching plan")}
+          onClose={() => setAnnualOpen(false)}
+          viewContent={
+            <AnnualPlanDocument
+              campusName={campusName}
+              campusAddress={org?.address ?? ""}
+              title={`${csLabel(csId)} (${cal.yearName ?? ""})`}
+              teacherName={sign.teacher}
+              totalLh={selected?.totalLh ?? 0}
+              units={plan.units}
+              calendar={calendar.items}
+              calendarState={calendar.state}
+              hodName={sign.hod}
+              chiefName={sign.chief}
+              datePref={datePref}
+              onExcel={(withCal) => downloadExcel(annualExport(withCal), "annual-plan")}
+              onWord={(withCal) => downloadWord(annualExport(withCal), "annual-plan")}
+            />
+          }
+        />
+      )}
 
       {tab === "approve" && (
         <section className="space-y-3">
