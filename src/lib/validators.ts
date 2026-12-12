@@ -57,6 +57,12 @@ export const lessonSchema = z.object({
   lh: num(ERR.lhRange).min(0.5, ERR.lhRange).max(12, ERR.lhRange),
 });
 
+/* ---- Blended lesson plan ---- */
+export const blendedSchema = z.object({
+  title: z.string().trim().min(1, ERR.required).max(200, ERR.tooLong),
+  planDate: z.string().min(1, ERR.required),
+});
+
 /* ---- विद्यार्थी ---- */
 export const studentSchema = z.object({
   name: z.string().trim().min(1, ERR.required).max(120, ERR.tooLong),

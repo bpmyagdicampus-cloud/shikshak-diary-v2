@@ -4,7 +4,7 @@ import { useT } from "../../lib/i18n";
 
 /** फिल्टर पट्टी: tab, कक्षा-विषय, र खोज. Mobile मा collapse. */
 
-export type PlanTab = "units" | "lessons" | "approve";
+export type PlanTab = "units" | "lessons" | "blended" | "approve";
 export interface CsOption { id: string; label: string }
 
 interface Props {
@@ -27,7 +27,8 @@ export default function PlanFilters(p: Props) {
 
   const tabs: { key: PlanTab; label: string; show: boolean }[] = [
     { key: "units", label: tx("एकाइ योजना", "Unit plans"), show: true },
-    { key: "lessons", label: tx("दैनिक पाठ योजना", "Lesson plans"), show: true },
+    { key: "lessons", label: tx("दैनिक पाठ योजना", "Daily lesson plans"), show: true },
+    { key: "blended", label: tx("ब्लेन्डेड योजना", "Blended lesson plans"), show: true },
     { key: "approve", label: tx(`स्वीकृति (${p.pendingCount})`, `Approvals (${p.pendingCount})`), show: p.canApprove },
   ];
 
@@ -69,7 +70,7 @@ export default function PlanFilters(p: Props) {
         ))}
       </div>
 
-      {p.tab !== "approve" && (
+      {p.tab !== "approve" && p.tab !== "blended" && (
         <div className="card p-3 sm:p-4">
           <div className="flex items-center gap-3 md:hidden">
             <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="btn-ghost min-h-[44px] flex-1">

@@ -3,6 +3,8 @@ import BsDateInput from "../common/BsDateInput";
 import PlanField from "./PlanField";
 import FieldError from "../common/FieldError";
 import type { UnitDraft, LessonDraft, UnitRow } from "../../hooks/usePlanning";
+import { parseLessonSteps, serializeLessonSteps } from "../../lib/planSteps";
+import { Plus, Trash2 } from "lucide-react";
 
 /** एकाइ र पाठ योजनाका फारम फिल्डहरू (modal भित्र प्रयोग हुने) */
 
@@ -74,10 +76,19 @@ export function LessonFormFields({ d, set, units, errors = {} }: { d: LessonDraf
       <PlanField label={tx("उद्देश्य", "Objectives")}>
         <textarea className={AREA} value={d.objectives} onChange={(e) => set({ ...d, objectives: e.target.value })} />
       </PlanField>
-      <div className="sm:col-span-2">
-        <PlanField label={tx("चरणहरू (प्रत्येक लाइनमा एउटा)", "Steps (one per line)")}>
-          <textarea className={`${INPUT} min-h-24 leading-relaxed`} value={d.steps} onChange={(e) => set({ ...d, steps: e.target.value })} />
-        </PlanField>
+      <div className="sm:col-span-2 space-y-3">
+        <div className="card-title">{tx("शिक्षण चरणहरू", "Teaching steps")}</div>
+        {parseLessonSteps(d.steps).map((row, i, all) => (
+          <div key={i} className="rounded-lg border border-slate-200 p-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <PlanField label={tx("समय / परिचय", "Time / motivation")}><input className={INPUT} value={row.time} onChange={(e) => set({ ...d, steps: serializeLessonSteps(all.map((r, j) => (j === i ? { ...r, time: e.target.value } : r))) })} /></PlanField>
+            <PlanField label={tx("क्रियाकलाप", "Activity")}><input className={INPUT} value={row.activity} onChange={(e) => set({ ...d, steps: serializeLessonSteps(all.map((r, j) => (j === i ? { ...r, activity: e.target.value } : r))) })} /></PlanField>
+            <div className="flex items-end gap-2">
+              <div className="min-w-0 flex-1"><PlanField label={tx("सिकाइ सिद्धान्त / मोडल", "Learning theory / model")}><input className={INPUT} value={row.theory} onChange={(e) => set({ ...d, steps: serializeLessonSteps(all.map((r, j) => (j === i ? { ...r, theory: e.target.value } : r))) })} /></PlanField></div>
+              <button type="button" aria-label={tx("पङ्क्ति मेटाउनुहोस्", "Remove row")} onClick={() => set({ ...d, steps: serializeLessonSteps(all.filter((_, j) => j !== i)) })} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50"><Trash2 className="h-4 w-4" aria-hidden="true" /></button>
+            </div>
+          </div>
+        ))}
+        <button type="button" onClick={() => set({ ...d, steps: serializeLessonSteps([...parseLessonSteps(d.steps), { time: "", activity: "", theory: "" }]) })} className="btn-ghost"><Plus className="h-4 w-4" aria-hidden="true" />{tx("पङ्क्ति थप्नुहोस्", "Add row")}</button>
       </div>
       <PlanField label={tx("सामग्री", "Resources")}>
         <textarea className={AREA} value={d.resources} onChange={(e) => set({ ...d, resources: e.target.value })} />

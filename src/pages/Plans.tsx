@@ -21,6 +21,10 @@ import { UnitView, LessonView } from "../components/plans/PlanViewContent";
 import type { PlanAction, PlanRow } from "../components/plans/planTypes";
 import { unitSchema, lessonSchema, fieldErrors } from "../lib/validators";
 import { logAudit, type AuditEvent } from "../lib/audit";
+import { cleanSteps } from "../lib/planSteps";
+import BlendedTab from "../components/plans/BlendedTab";
+import AcademicCalendarTable from "../components/plans/AcademicCalendarTable";
+import { downloadExcel, downloadWord, type ExportTable } from "../lib/exporters";
 
 /** शिक्षण योजना: container. Logic र Supabase hook उस्तै; प्रस्तुति घटकहरूमा। */
 
@@ -157,7 +161,7 @@ export default function Plans() {
     const found = parsed.success ? {} : fieldErrors(parsed.error);
     setLessonErr(found);
     if (Object.keys(found).length > 0) return false;
-    const err = await plan.saveLesson(lessonModal.draft, lessonModal.id);
+    const err = await plan.saveLesson({ ...lessonModal.draft, steps: cleanSteps(lessonModal.draft.steps) }, lessonModal.id);
     if (err) { toast.error(errText(err)); return false; }
     toast.success(tx("सेभ भयो", "Saved"));
     void logAudit({ action: lessonModal.id ? "update" : "create", entityType: "lesson_plan", entityId: lessonModal.id, summary: `Lesson plan ${lessonModal.id ? "updated" : "created"}` });
@@ -211,6 +215,20 @@ export default function Plans() {
   };
 
   const csOptions = mine.items.map((c) => ({ id: c.id, label: csLabel(c.id) }));
+  const listExport = (): ExportTable =>
+    tab === "lessons"
+      ? {
+          title: tx("दैनिक पाठ योजना", "Daily lesson plans"), campus: campusName,
+          meta: [[tx("कक्षा-विषय", "Class-subject"), csLabel(csId)]],
+          headers: [tx("मिति", "Date"), tx("पाठ", "Lesson"), "LH", tx("स्थिति", "Status")],
+          rows: plan.lessons.map((l) => [displayDate(l.planDate, datePref), l.title, l.lh, statusLabel(l.status)]),
+        }
+      : {
+          title: tx("एकाइ योजना", "Unit plans"), campus: campusName,
+          meta: [[tx("कक्षा-विषय", "Class-subject"), csLabel(csId)]],
+          headers: [tx("नं", "No."), tx("एकाइ", "Unit"), tx("विषयवस्तु", "Topics"), "LH", tx("सुरु", "From"), tx("अन्त्य", "To"), tx("स्थिति", "Status")],
+          rows: plan.units.map((u) => [u.unitNo, u.title, u.topics || "—", u.plannedLh, u.startDate ? displayDate(u.startDate, datePref) : "—", u.endDate ? displayDate(u.endDate, datePref) : "—", statusLabel(u.status)]),
+        };
   const listRows = tab === "lessons" ? lessonRows : unitRows;
   const unitModalRec = unitModal?.id ? plan.units.find((u) => u.id === unitModal.id) ?? null : null;
   const lessonModalRec = lessonModal?.id ? plan.lessons.find((l) => l.id === lessonModal.id) ?? null : null;
@@ -222,9 +240,11 @@ export default function Plans() {
           <h1 className="page-title">{tx("शिक्षण योजना", "Teaching plans")}</h1>
           <p className="helper mt-1">{tx("एकाइ र दैनिक पाठ योजना व्यवस्थित गर्नुहोस्।", "Organize unit and daily lesson plans.")}</p>
         </div>
-        {csId && tab !== "approve" && (
+        {csId && (tab === "units" || tab === "lessons") && (
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => void printWholePlan()} className="btn-ghost">{tx("सम्पूर्ण योजना प्रिन्ट / PDF", "Print / PDF whole plan")}</button>
+            <button type="button" disabled={listRows.length === 0} onClick={() => downloadExcel(listExport(), tab === "lessons" ? "lesson-plans" : "unit-plans")} className="btn-ghost">Excel</button>
+            <button type="button" disabled={listRows.length === 0} onClick={() => downloadWord(listExport(), tab === "lessons" ? "lesson-plans" : "unit-plans")} className="btn-ghost">Word</button>
             <button type="button" onClick={() => tab === "lessons" ? setLessonModal({ id: null, draft: emptyLesson(), startInEdit: true }) : setUnitModal({ id: null, draft: emptyUnit(plan.units.length + 1), startInEdit: true })} className="btn">
               <Plus className="h-4 w-4" aria-hidden="true" />
               {tab === "lessons" ? tx("नयाँ पाठ योजना", "New lesson plan") : tx("नयाँ एकाइ", "New unit")}
@@ -255,7 +275,7 @@ export default function Plans() {
         </section>
       )}
 
-      {tab !== "approve" && csId && (
+      {(tab === "units" || tab === "lessons") && csId && (
         <section className="space-y-3">
           {listRows.length === 0 && !plan.loading && (
             <div className="card flex flex-col items-center gap-3 py-12 text-center">
@@ -271,6 +291,12 @@ export default function Plans() {
           )}
         </section>
       )}
+
+      {tab === "blended" && csId && (
+        <BlendedTab csId={csId} csLabel={csLabel(csId)} campusName={campusName} units={plan.units} canApprove={canApprove} search={search} />
+      )}
+
+      {tab === "units" && csId && <AcademicCalendarTable csId={csId} />}
 
       {tab === "approve" && (
         <section className="space-y-3">
