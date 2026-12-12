@@ -18,6 +18,15 @@ export interface DiaryEntryFormProps {
   editing: boolean;
   errorText: string | null;
   errors?: Record<string, string>;
+  sections: { id: string; name: string }[];
+  roster: { id: string; code: string; name: string; roll: string; sectionName: string }[];
+  attendance: Record<string, boolean>;
+  onAttendance: (m: Record<string, boolean>) => void;
+  onSection: (id: string | null) => void;
+  wholeClass: boolean;
+  onWholeClass: (v: boolean) => void;
+  onAttendanceTaken: (v: boolean) => void;
+  rosterLoading: boolean;
 }
 
 const INPUT = "field text-base md:text-sm";
@@ -36,7 +45,7 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
   );
 }
 
-export default function DiaryEntryForm({ options, draft, onChange, onSubmit, onCancel, busy, editing, errorText, errors = {} }: DiaryEntryFormProps) {
+export default function DiaryEntryForm({ options, draft, onChange, onSubmit, onCancel, busy, editing, errorText, errors = {}, sections, roster, attendance, onAttendance, onSection, wholeClass, onWholeClass, onAttendanceTaken, rosterLoading }: DiaryEntryFormProps) {
   const { tx, pick } = useT();
   const [moreOpen, setMoreOpen] = useState(false);
 
@@ -118,23 +127,72 @@ export default function DiaryEntryForm({ options, draft, onChange, onSubmit, onC
         </div>
       </Section>
 
-      {/* ३. उपस्थिति */}
-      <Section title={tx("उपस्थिति", "Attendance")} hint={tx("उपस्थित + अनुपस्थित, कुल विद्यार्थी भन्दा बढी हुन सक्दैन।", "Present + absent cannot exceed total students.")}>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      {/* ३. सेक्सन र उपस्थिति (हाजिरी) */}
+      <Section title={tx("सेक्सन र उपस्थिति", "Section & attendance")} hint={tx("हाजिरी लिनुभयो भने कुल, उपस्थित र अनुपस्थित स्वतः भरिन्छ।", "If you take attendance, totals fill automatically.")}>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label className={LABEL} htmlFor="diary-total">{tx("कुल विद्यार्थी", "Total students")}</label>
-            <input id="diary-total" className={INPUT} type="number" min={0} inputMode="numeric" value={draft.totalStudents} onChange={(e) => onChange({ totalStudents: Number(e.target.value) })} />
+            <label className={LABEL} htmlFor="diary-section">{tx("सेक्सन", "Section")}</label>
+            <select id="diary-section" className={INPUT} disabled={wholeClass} value={draft.sectionId ?? ""} onChange={(e) => onSection(e.target.value || null)}>
+              <option value="">{tx("सेक्सन छान्नुहोस्", "Select section")}</option>
+              {sections.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
           </div>
-          <div>
-            <label className={LABEL} htmlFor="diary-present">{tx("उपस्थित", "Present")}</label>
-            <input id="diary-present" className={INPUT} type="number" min={0} inputMode="numeric" value={draft.presentCount} onChange={(e) => onChange({ presentCount: Number(e.target.value) })} />
-            <FieldError code={errors.presentCount} />
-          </div>
-          <div>
-            <label className={LABEL} htmlFor="diary-absent">{tx("अनुपस्थित", "Absent")}</label>
-            <input id="diary-absent" className={INPUT} type="number" min={0} inputMode="numeric" value={draft.absentCount} onChange={(e) => onChange({ absentCount: Number(e.target.value) })} />
+          <div className="flex items-end">
+            <button type="button" aria-pressed={wholeClass} onClick={() => onWholeClass(!wholeClass)}
+              className={`min-h-[44px] w-full rounded-lg border px-3 text-sm font-medium md:min-h-[40px] ${wholeClass ? "border-brand bg-brand text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`}>
+              {wholeClass ? tx("पूरै कक्षा (सबै सेक्सन) ✓", "Whole class (all sections) ✓") : tx("पूरै कक्षा देखाउनुहोस्", "Show whole class")}
+            </button>
           </div>
         </div>
+
+        <label className="flex min-h-[44px] items-center gap-2.5 text-sm font-medium text-slate-800">
+          <input type="checkbox" className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand-ring" checked={draft.attendanceTaken} onChange={(e) => onAttendanceTaken(e.target.checked)} />
+          {tx("विद्यार्थी हाजिरी लिनु", "Take student attendance")}
+        </label>
+
+        {draft.attendanceTaken ? (
+          <div className="space-y-3">
+            {rosterLoading && <div className="skeleton h-10 w-full" />}
+            {!rosterLoading && roster.length === 0 && <p className="helper">{tx("यो सेक्सनमा विद्यार्थी छैनन्।", "No students in this section.")}</p>}
+            <div className="flex flex-wrap gap-2">
+              {roster.map((st) => {
+                const absent = attendance[st.id] === false;
+                return (
+                  <button key={st.id} type="button" aria-pressed={absent} title={`${st.name} (${st.code})`}
+                    onClick={() => onAttendance({ ...attendance, [st.id]: absent ? true : false })}
+                    className={`min-h-[40px] max-w-full truncate rounded-full border px-3 py-1.5 text-sm transition-colors ${absent ? "border-rose-600 bg-rose-600 text-white" : "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"}`}>
+                    <span className="num font-semibold">{st.roll || "—"}</span> · {st.name}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="helper">{tx(`अनुपस्थित: ${Object.values(attendance).filter((v) => v === false).length} · थिचेर अनुपस्थित/उपस्थित बदल्नुहोस्`, `Absent: ${Object.values(attendance).filter((v) => v === false).length} · tap to toggle absent/present`)}</p>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div><label className={LABEL}>{tx("कुल विद्यार्थी", "Total")}</label><input className={INPUT} disabled value={draft.totalStudents} readOnly /></div>
+              <div><label className={LABEL}>{tx("उपस्थित", "Present")}</label><input className={INPUT} disabled value={draft.presentCount} readOnly /></div>
+              <div><label className={LABEL}>{tx("अनुपस्थित", "Absent")}</label><input className={INPUT} disabled value={draft.absentCount} readOnly /></div>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div>
+                <label className={LABEL} htmlFor="diary-total">{tx("कुल विद्यार्थी", "Total students")}</label>
+                <input id="diary-total" className={INPUT} type="number" min={0} inputMode="numeric" value={draft.totalStudents} onChange={(e) => onChange({ totalStudents: Number(e.target.value) })} />
+              </div>
+              <div>
+                <label className={LABEL} htmlFor="diary-present">{tx("उपस्थित", "Present")}</label>
+                <input id="diary-present" className={INPUT} type="number" min={0} inputMode="numeric" value={draft.presentCount} onChange={(e) => onChange({ presentCount: Number(e.target.value) })} />
+                <FieldError code={errors.presentCount} />
+              </div>
+              <div>
+                <label className={LABEL} htmlFor="diary-absent">{tx("अनुपस्थित", "Absent")}</label>
+                <input id="diary-absent" className={INPUT} type="number" min={0} inputMode="numeric" value={draft.absentCount} onChange={(e) => onChange({ absentCount: Number(e.target.value) })} />
+              </div>
+            </div>
+            <p className="helper">{tx("हाजिरी नलिँदा यी संख्या हातले भर्नुहोस्; विद्यार्थी रेकर्डमा जाँदैन।", "Without attendance, enter counts manually; students' records are not updated.")}</p>
+          </>
+        )}
       </Section>
 
       {/* ४. थप विवरण (collapsible) */}

@@ -1,21 +1,22 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Plus, AlertTriangle, RefreshCw } from "lucide-react";
 import { useT } from "../lib/i18n";
 import { useAuthStore } from "../lib/store";
 import { adIsoToBs, displayDate } from "../lib/dates";
-import { useDiary, bsFromIso, isEditable, isValidBs, todayIso, type DiaryDraft, type DiaryEntry, type DiaryErrorKey } from "../hooks/useDiary";
+import { useDiary, bsFromIso, isEditable, isValidBs, todayIso, loadEntryAttendance, type DiaryDraft, type DiaryEntry, type DiaryErrorKey } from "../hooks/useDiary";
+import { loadSections, loadDiaryRoster, type DiarySection, type DiaryRosterStudent } from "../hooks/useDiaryRoster";
 import DiaryEntryForm from "../components/diary/DiaryEntryForm";
-import { diarySchema, fieldErrors } from "../lib/validators";
-import { logAudit } from "../lib/audit";
 import DiaryFilters, { type Option } from "../components/diary/DiaryFilters";
 import DiaryTable from "../components/diary/DiaryTable";
 import DiaryMobileCards from "../components/diary/DiaryMobileCards";
 import RecordModal from "../components/common/RecordModal";
 import type { ItemAction } from "../components/ItemMenu";
 import type { DiaryRow } from "../components/diary/diaryRows";
+import { diarySchema, fieldErrors } from "../lib/validators";
+import { logAudit } from "../lib/audit";
 
-/** दैनिक डायरी: सूची (desktop तालिका / mobile कार्ड), फिल्टर, र फारम. Backend (useDiary) उस्तै। */
+/** दैनिक डायरी: सूची, फिल्टर, र फारम (सेक्सन, हाजिरी, कुल संख्या). Backend: useDiary + useDiaryRoster. */
 
 const BS_MONTHS: { ne: string; en: string }[] = [
   { ne: "बैशाख", en: "Baisakh" }, { ne: "जेठ", en: "Jestha" }, { ne: "असार", en: "Ashad" },
@@ -27,13 +28,21 @@ const BS_MONTHS: { ne: string; en: string }[] = [
 const emptyDraft = (): DiaryDraft => ({
   classSubjectId: "", bs: bsFromIso(todayIso()), lh: 1, unit: "", topic: "", totalStudents: 0, presentCount: 0, absentCount: 0,
   remarks: "", activities: [], specialRemark: "", specialInMonthly: false, methods: "", studentActivities: "", studentFeedback: "", evaluationDone: "",
+  sectionId: null, attendance: {}, attendanceTaken: false,
 });
 
-/** ISO मितिबाट "YYYY-MM" (BS) */
 const ymOf = (iso: string) => {
   const [y, m] = adIsoToBs(iso).split("-").map(Number);
   return `${y}-${String(m).padStart(2, "0")}`;
 };
+
+/** हाजिरी लिइयो भए कुल/उपस्थित/अनुपस्थित roster बाट */
+function withCounts(d: DiaryDraft, roster: DiaryRosterStudent[]): DiaryDraft {
+  if (!d.attendanceTaken) return d;
+  const total = roster.length;
+  const present = roster.filter((s) => d.attendance[s.id] !== false).length;
+  return { ...d, totalStudents: total, presentCount: present, absentCount: total - present };
+}
 
 export default function Diary() {
   const { tx, pick, lang } = useT();
@@ -52,6 +61,10 @@ export default function Diary() {
   const [classFilter, setClassFilter] = useState("");
   const [subjectFilter, setSubjectFilter] = useState("");
   const [viewRow, setViewRow] = useState<DiaryRow | null>(null);
+  const [sections, setSections] = useState<DiarySection[]>([]);
+  const [roster, setRoster] = useState<DiaryRosterStudent[]>([]);
+  const [rosterLoading, setRosterLoading] = useState(false);
+  const [wholeClass, setWholeClass] = useState(false);
 
   const csById = useMemo(() => new Map(diary.classSubjects.map((c) => [c.id, c])), [diary.classSubjects]);
 
@@ -69,7 +82,6 @@ export default function Diary() {
     [diary.entries, csById, pick]
   );
 
-  /* फिल्टर विकल्प */
   const monthOptions: Option[] = useMemo(() => {
     const set = new Set<string>([currentYm, ...rows.map((r) => r.bsYm)]);
     return [...set].sort().reverse().map((ym) => {
@@ -102,7 +114,6 @@ export default function Diary() {
 
   const activeCount = (month !== currentYm ? 1 : 0) + (classFilter ? 1 : 0) + (subjectFilter ? 1 : 0) + (search.trim() ? 1 : 0);
 
-  /* त्रुटि सन्देश */
   const errorMessage = (key: string): string => {
     const map: Record<DiaryErrorKey, string> = {
       select_class: tx("कक्षा र विषय छान्नुहोस्।", "Select a class and subject."),
@@ -116,22 +127,62 @@ export default function Diary() {
     return (Object.keys(map) as DiaryErrorKey[]).includes(key as DiaryErrorKey) ? map[key as DiaryErrorKey] : key;
   };
 
+  /* कक्षा-विषय बदलिँदा सेक्सन र roster लोड */
+  useEffect(() => {
+    if (!draft.classSubjectId) { setSections([]); setRoster([]); return; }
+    let cancelled = false;
+    (async () => {
+      const secs = await loadSections(draft.classSubjectId);
+      if (!cancelled) setSections(secs);
+    })();
+    return () => { cancelled = true; };
+  }, [draft.classSubjectId]);
+
+  /* सेक्सन/पूरै कक्षा बदलिँदा roster */
+  useEffect(() => {
+    if (!draft.classSubjectId) return;
+    let cancelled = false;
+    setRosterLoading(true);
+    (async () => {
+      const r = await loadDiaryRoster(draft.classSubjectId, wholeClass ? null : draft.sectionId);
+      if (cancelled) return;
+      setRoster(r);
+      setRosterLoading(false);
+    })();
+    return () => { cancelled = true; };
+  }, [draft.classSubjectId, draft.sectionId, wholeClass]);
+
+  /* हाजिरी लिँदा roster का सबै विद्यार्थी डिफल्ट उपस्थित; गणना अद्यावधिक */
+  useEffect(() => {
+    if (!draft.attendanceTaken) return;
+    setDraft((d) => {
+      const attendance = Object.fromEntries(roster.map((s) => [s.id, d.attendance[s.id] ?? true]));
+      return withCounts({ ...d, attendance }, roster);
+    });
+  }, [roster, draft.attendanceTaken]);
+
   const openNew = () => {
     setEditingId(null);
     setDraft(emptyDraft());
+    setWholeClass(false);
     setErrorText(null);
+    setFieldErr({});
     setFormOpen(true);
   };
 
-  const startEdit = (e: DiaryEntry) => {
+  const startEdit = async (e: DiaryEntry) => {
     setViewRow(null);
     setEditingId(e.id);
     setErrorText(null);
+    setFieldErr({});
+    const attendance = e.attendanceTaken ? await loadEntryAttendance(e.id) : {};
+    setWholeClass(e.sectionId === null);
     setDraft({
       classSubjectId: e.classSubjectId, bs: bsFromIso(e.entryDate), lh: e.lh, unit: e.unit, topic: e.topic,
       totalStudents: e.totalStudents, presentCount: e.presentCount, absentCount: e.absentCount, remarks: e.remarks,
       activities: e.activities, specialRemark: e.specialRemark, specialInMonthly: e.specialInMonthly,
       methods: e.methods, studentActivities: e.studentActivities, studentFeedback: e.studentFeedback, evaluationDone: e.evaluationDone,
+      sectionId: e.sectionId, attendanceTaken: e.attendanceTaken, attendance,
     });
     setFormOpen(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -141,28 +192,30 @@ export default function Diary() {
     setFormOpen(false);
     setEditingId(null);
     setErrorText(null);
+    setWholeClass(false);
   };
 
   const submit = async () => {
-    // Zod: फिल्ड-स्तरीय त्रुटि पहिले देखाउने
+    const d = withCounts({ ...draft, sectionId: wholeClass ? null : draft.sectionId }, roster);
+    if (!isValidBs(d.bs)) setFieldErr((f) => ({ ...f, bs: "REQUIRED" }));
     const parsed = diarySchema.safeParse({
-      classSubjectId: draft.classSubjectId, topic: draft.topic, lh: draft.lh,
-      totalStudents: draft.totalStudents, presentCount: draft.presentCount, absentCount: draft.absentCount,
+      classSubjectId: d.classSubjectId, topic: d.topic, lh: d.lh,
+      totalStudents: d.totalStudents, presentCount: d.presentCount, absentCount: d.absentCount,
     });
     const errs: Record<string, string> = parsed.success ? {} : fieldErrors(parsed.error);
-    if (!isValidBs(draft.bs)) errs.bs = "REQUIRED";
+    if (!isValidBs(d.bs)) errs.bs = "REQUIRED";
     setFieldErr(errs);
     if (Object.keys(errs).length > 0) return;
 
     setBusy(true);
     setErrorText(null);
-    const result = await diary.saveEntry(draft, editingId);
+    const result = await diary.saveEntry(d, editingId);
     setBusy(false);
     if (result) {
       setErrorText(errorMessage(result));
       return;
     }
-    void logAudit({ action: editingId ? "update" : "create", entityType: "diary", entityId: editingId, summary: `Diary entry ${editingId ? "updated" : "created"} · LH ${draft.lh}` });
+    void logAudit({ action: editingId ? "update" : "create", entityType: "diary", entityId: editingId, summary: `Diary entry ${editingId ? "updated" : "created"} · LH ${d.lh}` });
     toast.success(editingId ? tx("डायरी अपडेट भयो", "Entry updated") : tx("डायरी सेभ भयो", "Entry saved"));
     closeForm();
   };
@@ -181,7 +234,7 @@ export default function Diary() {
   const actionsFor = (r: DiaryRow): ItemAction[] => {
     const acts: ItemAction[] = [{ label: tx("हेर्नुहोस्", "View"), onClick: () => setViewRow(r) }];
     if (isEditable(r.entryDate)) {
-      acts.push({ label: tx("सम्पादन", "Edit"), onClick: () => startEdit(r.entry) });
+      acts.push({ label: tx("सम्पादन", "Edit"), onClick: () => void startEdit(r.entry) });
       acts.push({ label: tx("मेटाउनुहोस्", "Delete"), danger: true, onClick: () => void remove(r.id) });
     }
     return acts;
@@ -206,13 +259,22 @@ export default function Diary() {
         <DiaryEntryForm
           options={diary.classSubjects}
           draft={draft}
-          onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))}
+          onChange={(patch) => setDraft((d) => withCounts({ ...d, ...patch }, roster))}
           onSubmit={() => void submit()}
           onCancel={closeForm}
           busy={busy}
           editing={editingId !== null}
           errorText={errorText}
           errors={fieldErr}
+          sections={sections}
+          roster={roster}
+          attendance={draft.attendance}
+          onAttendance={(m) => setDraft((d) => withCounts({ ...d, attendance: m }, roster))}
+          onSection={(id) => setDraft((d) => ({ ...d, sectionId: id }))}
+          wholeClass={wholeClass}
+          onWholeClass={(v) => { setWholeClass(v); if (v) setDraft((d) => ({ ...d, sectionId: null })); }}
+          onAttendanceTaken={(v) => setDraft((d) => withCounts({ ...d, attendanceTaken: v, attendance: v ? d.attendance : {} }, roster))}
+          rosterLoading={rosterLoading}
         />
       )}
 
@@ -268,6 +330,7 @@ export default function Diary() {
               <div><dt className="helper">{tx("शीर्षक", "Topic")}</dt><dd className="body-text">{viewRow.topic || "—"}</dd></div>
               <div><dt className="helper">{tx("एकाइ", "Unit")}</dt><dd className="body-text">{viewRow.entry.unit || "—"}</dd></div>
               <div><dt className="helper">{tx("उपस्थित / कुल", "Present / Total")}</dt><dd className="body-text num">{viewRow.present} / {viewRow.total}</dd></div>
+              <div><dt className="helper">{tx("हाजिरी", "Attendance")}</dt><dd className="body-text">{viewRow.entry.attendanceTaken ? tx("विद्यार्थी-स्तरमा लिइयो", "Taken per student") : tx("कुल संख्या मात्र", "Totals only")}</dd></div>
               <div className="sm:col-span-2"><dt className="helper">{tx("टिप्पणी", "Remarks")}</dt><dd className="body-text whitespace-pre-wrap">{viewRow.remarks || "—"}</dd></div>
             </dl>
           }
@@ -276,7 +339,6 @@ export default function Diary() {
           exportName={`diary-${viewRow.entryDate}`}
         />
       )}
-
     </div>
   );
 }

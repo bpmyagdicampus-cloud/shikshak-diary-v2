@@ -64,6 +64,8 @@ export interface DiaryEntry {
   studentActivities: string;
   studentFeedback: string;
   evaluationDone: string;
+  sectionId: string | null;
+  attendanceTaken: boolean;
 }
 
 export interface DiaryDraft {
@@ -83,6 +85,11 @@ export interface DiaryDraft {
   studentActivities: string;
   studentFeedback: string;
   evaluationDone: string;
+  /* सेक्सन (null = पूरै कक्षा) */
+  sectionId: string | null;
+  /* हाजिरी लिइयो भए: विद्यार्थी id → उपस्थित? */
+  attendance: Record<string, boolean>;
+  attendanceTaken: boolean;
 }
 
 interface CsRow {
@@ -254,7 +261,7 @@ export function useDiary(): UseDiaryResult {
 
       const dRes = await supabase
         .from("diary_entries")
-        .select("id,class_subject_id,entry_date,lh,unit,topic,total_students,present_count,absent_count,remarks,activities,special_remark,special_in_monthly,methods,student_activities,student_feedback,evaluation_done")
+        .select("id,class_subject_id,entry_date,lh,unit,topic,total_students,present_count,absent_count,remarks,activities,special_remark,special_in_monthly,methods,student_activities,student_feedback,evaluation_done,section_id,attendance_taken")
         .eq("teacher_user_id", userId)
         .eq("org_id", orgId)
         .order("entry_date", { ascending: false })
@@ -276,6 +283,8 @@ export function useDiary(): UseDiaryResult {
           activities: r.activities ?? [],
           specialRemark: r.special_remark,
           specialInMonthly: r.special_in_monthly,
+          sectionId: r.section_id ?? null,
+          attendanceTaken: r.attendance_taken ?? false,
           methods: r.methods,
           studentActivities: r.student_activities,
           studentFeedback: r.student_feedback,
@@ -314,11 +323,24 @@ export function useDiary(): UseDiaryResult {
         student_activities: draft.studentActivities.trim(),
         student_feedback: draft.studentFeedback.trim(),
         evaluation_done: draft.evaluationDone.trim(),
+        section_id: draft.sectionId,
+        attendance_taken: draft.attendanceTaken,
       };
       const res = editingId
-        ? await supabase.from("diary_entries").update(row).eq("id", editingId)
-        : await supabase.from("diary_entries").insert({ ...row, teacher_user_id: userId });
+        ? await supabase.from("diary_entries").update(row).eq("id", editingId).select("id").single()
+        : await supabase.from("diary_entries").insert({ ...row, teacher_user_id: userId }).select("id").single();
       if (res.error) return res.error.message;
+      const entryId = (res.data as { id: string }).id;
+      // हाजिरी: लिइयो भए विद्यार्थी-स्तरको रेकर्ड बदल्ने; नलिइए पुरानो रेकर्ड हटाउने
+      const del = await supabase.from("diary_attendance").delete().eq("diary_entry_id", entryId);
+      if (del.error) return del.error.message;
+      if (draft.attendanceTaken) {
+        const rows = Object.entries(draft.attendance).map(([studentId, present]) => ({ diary_entry_id: entryId, student_id: studentId, present }));
+        if (rows.length) {
+          const ins = await supabase.from("diary_attendance").insert(rows);
+          if (ins.error) return ins.error.message;
+        }
+      }
       await reload();
       return null;
     },
@@ -336,4 +358,14 @@ export function useDiary(): UseDiaryResult {
   );
 
   return { classSubjects, entries, loading, error, reload, saveEntry, deleteEntry };
+}
+
+/** Edit मोडका लागि: प्रविष्टिको विद्यार्थी-स्तरको उपस्थिति */
+export async function loadEntryAttendance(entryId: string): Promise<Record<string, boolean>> {
+  const res = await supabase.from("diary_attendance").select("student_id,present").eq("diary_entry_id", entryId);
+  const out: Record<string, boolean> = {};
+  ((res.data ?? []) as { student_id: string; present: boolean }[]).forEach((r) => {
+    out[r.student_id] = r.present;
+  });
+  return out;
 }
