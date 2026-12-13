@@ -105,9 +105,3 @@ export const activitySchema = z.object({
 });
 
 /* ---- शिक्षणबाहेक गतिविधि ---- */
-export const activitySchema = z.object({
-  categoryId: z.string().min(1, ERR.required),
-  date: z.string().min(1, ERR.required),
-  title: z.string().trim().min(1, ERR.required).max(200, ERR.tooLong),
-  quantity: num(ERR.required).min(0, ERR.negative).max(9999, ERR.lhRange),
-});
