@@ -80,3 +80,13 @@ body {
   .print-sheet tr { page-break-inside: avoid; }
   .print-sheet footer { page-break-inside: avoid; }
 }
+
+/* ---- v3: गाढा मोड र अक्षर साइज ---- */
+html.dark body { background-color: #020617; color: #e2e8f0; }
+html.dark .card { background-color: #0f172a; border-color: #1e293b; }
+html.dark .field { background-color: #0f172a; border-color: #334155; color: #e2e8f0; }
+html.dark .tbl th { background-color: #0f172a; color: #94a3b8; }
+html.dark .tbl td { border-color: #1e293b; color: #e2e8f0; }
+html[data-font="sm"] { font-size: 14px; }
+html[data-font="md"] { font-size: 16px; }
+html[data-font="lg"] { font-size: 18px; }

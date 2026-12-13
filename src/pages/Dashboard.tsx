@@ -12,6 +12,8 @@ import RecentDiary from "../components/dashboard/RecentDiary";
 import UpcomingPlans from "../components/dashboard/UpcomingPlans";
 import PendingReminders from "../components/dashboard/PendingReminders";
 import { usePendingReminders } from "../hooks/usePendingReminders";
+import { useCampusInfo, useTodayClasses, useClassProgress, useUpcomingEvents } from "../hooks/useHomeExtras";
+import { CampusCard, TodayClassesCard, ClassProgressCard, UpcomingEventsCard } from "../components/dashboard/HomeWidgets";
 
 /** गृहपृष्ठ: अभिवादन र मिति, KPI कार्ड, हालैका डायरी, र आगामी योजना (UI_RULES.md अनुसार) */
 export default function Dashboard() {
@@ -24,6 +26,11 @@ export default function Dashboard() {
   const isStaff = can.campusAdmin || can.deptHead;
   const data = useDashboardData(isStaff);
   const reminders = usePendingReminders();
+  const userId = useAuthStore((s) => s.session?.user.id ?? null);
+  const campus = useCampusInfo();
+  const todayClasses = useTodayClasses(userId);
+  const progress = useClassProgress(userId);
+  const events = useUpcomingEvents();
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? tx("शुभ प्रभात", "Good morning") : hour < 17 ? tx("शुभ दिन", "Good afternoon") : tx("शुभ सन्ध्या", "Good evening");
@@ -32,6 +39,8 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-6 sm:space-y-8">
+      <CampusCard info={campus} greeting={greeting} dateBs={displayDate(today, "bs")} />
+
       <DashboardHeader
         name={firstName}
         greeting={greeting}
@@ -74,6 +83,12 @@ export default function Dashboard() {
       />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <ClassProgressCard rows={progress} loading={data.loading} />
+        <TodayClassesCard items={todayClasses} loading={data.loading} />
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <UpcomingEventsCard items={events} />
         <section className="space-y-3 lg:col-span-2">
           <div className="flex items-center justify-between">
             <h2 className="section-title">{tx("हालैका डायरी", "Recent diary entries")}</h2>
