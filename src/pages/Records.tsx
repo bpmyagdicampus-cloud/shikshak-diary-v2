@@ -21,7 +21,6 @@ type Tab = "assessment" | "internal" | "research" | "peer" | "notes" | "reminder
 
 const TABS: { key: Tab; ne: string; en: string; ready: boolean }[] = [
   { key: "assessment", ne: "विद्यार्थी मूल्याङ्कन", en: "Student assessment", ready: true },
-  { key: "internal", ne: "आन्तरिक मूल्याङ्कन", en: "Internal evaluation", ready: true },
   { key: "research", ne: "अनुसन्धान र क्रियाकलाप", en: "Research & activities", ready: false },
   { key: "peer", ne: "सहकर्मी अवलोकन", en: "Peer observation", ready: false },
   { key: "notes", ne: "आजका नोट", en: "Today's notes", ready: false },
@@ -118,9 +117,8 @@ export default function Records() {
         ))}
       </div>
 
-      {tab === "internal" && <InternalEvaluation csOptions={csOptions} campusName={useAuthStore.getState().campuses.find((c) => c.id === useAuthStore.getState().currentCampusId)?.name ?? ""} />}
 
-      {tab !== "assessment" && tab !== "internal" && (
+      {tab !== "assessment" && (
         <div className="card py-12 text-center"><p className="card-title">{tx("यो भाग छिट्टै थपिनेछ", "This section will be added soon")}</p></div>
       )}
 
@@ -163,6 +161,10 @@ export default function Records() {
               ))}
             </ul>
           )}
+          <section className="space-y-4 border-t border-slate-200 pt-6">
+            <h2 className="section-title">{tx("आन्तरिक मूल्याङ्कन", "Internal evaluation")}</h2>
+            <InternalEvaluation csOptions={csOptions} />
+          </section>
         </>
       )}
 

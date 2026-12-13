@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import { supabase } from "../../lib/supabase";
+import { useAuthStore } from "../../lib/store";
+import { usePlanSignatories } from "../../hooks/usePlanSignatories";
 import { toast } from "sonner";
 import { Printer, FileSpreadsheet, FileText, Send, Settings2 } from "lucide-react";
 import { useT } from "../../lib/i18n";
@@ -13,16 +16,26 @@ import AssessmentTypeManager from "./AssessmentTypeManager";
 
 interface Props {
   csOptions: { id: string; label: string }[];
-  campusName: string;
 }
+
+interface OrgInfo { name: string; name_en: string | null; address: string | null }
 
 const TH = "border border-slate-400 bg-slate-100 px-2 py-1.5 text-left text-xs font-semibold text-slate-700";
 const TD = "border border-slate-400 px-2 py-1.5 text-sm text-slate-900";
 
-export default function InternalEvaluation({ csOptions, campusName }: Props) {
-  const { tx } = useT();
+export default function InternalEvaluation({ csOptions }: Props) {
+  const { tx, pick } = useT();
+  const orgId = useAuthStore((s) => s.currentCampusId);
+  const [org, setOrg] = useState<OrgInfo | null>(null);
+  const [showScheme, setShowScheme] = useState(false);
+  useEffect(() => {
+    if (!orgId) return;
+    supabase.from("organizations").select("name,name_en,address").eq("id", orgId).maybeSingle().then(({ data }) => setOrg((data as OrgInfo | null) ?? null));
+  }, [orgId]);
+  const campusName = org ? pick(org.name, org.name_en) : "";
   const { can } = useAuth();
   const [csId, setCsId] = useState(csOptions[0]?.id ?? "");
+  const sign = usePlanSignatories(csId || null);
   const ev = useEvaluation(csId || null);
   const types = useAssessmentTypes();
   const canManageTypes = can.campusAdmin || can.deptHead;
@@ -93,12 +106,18 @@ export default function InternalEvaluation({ csOptions, campusName }: Props) {
       </div>
 
       {/* योजना */}
-      <section className="card space-y-4">
-        <h2 className="section-title">{tx("मूल्याङ्कन योजना", "Evaluation scheme")}</h2>
-        <EvaluationSchemeEditor fullMarks={fm} parts={parts} types={types.types}
-          onChange={(f, p) => { setFm(f); setParts(p); }} onSave={() => void saveScheme()} busy={busy} />
-        <p className="helper num">{tx("हालको जम्मा भार", "Current total weight")}: {sumWeight}</p>
-      </section>
+      <label className="flex min-h-[44px] items-center gap-2.5 text-sm font-medium text-slate-800">
+        <input type="checkbox" className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand-ring" checked={showScheme} onChange={(e) => setShowScheme(e.target.checked)} />
+        {tx("मूल्याङ्कन योजना देखाउनुहोस्", "Show evaluation scheme")}
+      </label>
+      {showScheme && (
+        <section className="card space-y-4">
+          <h2 className="section-title">{tx("मूल्याङ्कन योजना", "Evaluation scheme")}</h2>
+          <EvaluationSchemeEditor fullMarks={fm} parts={parts} types={types.types}
+            onChange={(f, p) => { setFm(f); setParts(p); }} onSave={() => void saveScheme()} busy={busy} />
+          <p className="helper num">{tx("हालको जम्मा भार", "Current total weight")}: {sumWeight}</p>
+        </section>
+      )}
 
       {/* प्रतिवेदन (स्क्रिन) */}
       <section className="space-y-3 print:hidden">
@@ -150,8 +169,9 @@ export default function InternalEvaluation({ csOptions, campusName }: Props) {
         <div className="print-sheet hidden print:block text-black">
           <header className="mb-3 text-center">
             <h1 className="text-base font-bold uppercase">{campusName}</h1>
-            <h2 className="mt-2 text-sm font-bold underline">{tx("आन्तरिक मूल्याङ्कन प्रतिवेदन", "Internal evaluation report")} — {csLabel}</h2>
-            <p className="text-[11px]">{tx("पूर्णाङ्क", "Full marks")}: {ev.scheme.fullMarks}</p>
+            {org?.address && <p className="text-[11px]">{org.address}</p>}
+            <h2 className="mt-2 text-sm font-bold underline">{tx("आन्तरिक मूल्याङ्कन प्रतिवेदन", "Internal evaluation report")}</h2>
+            <p className="text-[11px]">{csLabel} · {tx("पूर्णाङ्क", "Full marks")}: {ev.scheme.fullMarks}</p>
           </header>
           <table className="w-full border-collapse">
             <thead>
@@ -171,10 +191,12 @@ export default function InternalEvaluation({ csOptions, campusName }: Props) {
               ))}
             </tbody>
           </table>
-          <footer className="mt-14 grid grid-cols-3 gap-6">
-            {[tx("विषय शिक्षक", "Subject Teacher"), tx("विभागीय प्रमुख", "Head of Department"), tx("क्याम्पस प्रमुख", "Campus Chief")].map((r) => (
-              <div key={r} className="text-center"><div className="mb-1 h-10 border-b border-black" /><p className="text-[11px]">{r}</p></div>
-            ))}
+          <footer className="mt-14">
+            <div className="w-64 text-center">
+              <div className="mb-1 h-10 border-b border-black" />
+              <p className="text-[11px] font-semibold">{sign.teacher || "\u00a0"}</p>
+              <p className="text-[11px]">{tx("विषय शिक्षक", "Subject Teacher")}</p>
+            </div>
           </footer>
         </div>
       )}
