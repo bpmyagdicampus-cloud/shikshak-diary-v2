@@ -105,3 +105,12 @@ export const activitySchema = z.object({
 });
 
 /* ---- शिक्षणबाहेक गतिविधि ---- */
+
+/* ---- सहकर्मी शिक्षण अवलोकन ---- */
+export const peerSchema = z.object({
+  observedId: z.string().min(1, ERR.required),
+  date: z.string().min(1, ERR.required),
+  topic: z.string().trim().min(1, ERR.required).max(200, ERR.tooLong),
+  studentsCount: num(ERR.required).int(ERR.required).min(0, ERR.negative),
+  scores: z.array(z.number().int().min(1, ERR.lhRange).max(5, ERR.lhRange)).length(10, ERR.required),
+});
