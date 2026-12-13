@@ -13,6 +13,7 @@ import EmptyState from "../common/EmptyState";
 import ItemMenu, { type ItemAction } from "../ItemMenu";
 import PeerObservationForm from "./PeerObservationForm";
 import PeerObservationPrint from "./PeerObservationPrint";
+import { useSetupOptions } from "../../hooks/useSetupOptions";
 
 /** Peer observation: मैले गरेका र मलाई गरिएका अवलोकन; हेर्ने/सच्याउने/मेटाउने; उत्तर पठाउने */
 
@@ -20,12 +21,14 @@ type View = "conducted" | "received";
 type Modal = { mode: "new" | "edit" | "view" | "reply"; id: string | null; form: PeerForm; row: PeerRow | null; reply: string } | null;
 
 export default function PeerObservations() {
-  const { tx } = useT();
+  const { tx, lang } = useT();
   const { profile } = useAuth();
   const orgId = useAuthStore((s) => s.currentCampusId);
   const campus = useAuthStore((s) => s.campuses.find((c) => c.id === s.currentCampusId));
   const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
   const { conducted, received, loading, error, reload, save, remove, reply } = usePeerObservations();
+  const opts = useSetupOptions();
+  const pickName = (x: { ne: string; en: string | null }) => (lang === "ne" ? x.ne : (x.en || x.ne));
   const [view, setView] = useState<View>("conducted");
   const [teachers, setTeachers] = useState<{ id: string; name: string }[]>([]);
   const [modal, setModal] = useState<Modal>(null);
@@ -174,7 +177,7 @@ export default function PeerObservations() {
       {modal && (modal.mode === "new" || modal.mode === "edit") && (
         <RecordModal open startInEdit title={modal.mode === "new" ? tx("नयाँ सहकर्मी अवलोकन", "New peer observation") : tx("अवलोकन सम्पादन", "Edit observation")}
           onClose={() => setModal(null)} viewContent={<div />}
-          editContent={<PeerObservationForm f={modal.form} set={(nf) => setModal({ ...modal, form: nf })} teachers={teachers.filter((t) => t.id !== profile?.id)} observerName={myName} errors={errs} />}
+          editContent={<PeerObservationForm f={modal.form} set={(nf) => setModal({ ...modal, form: nf })} teachers={teachers.filter((t) => t.id !== profile?.id)} observerName={myName} errors={errs} departments={opts.departments.map(pickName)} classes={opts.classes} subjects={opts.subjects.map(pickName)} />}
           onSave={saveModal} onCancel={() => setModal(null)} />
       )}
 
