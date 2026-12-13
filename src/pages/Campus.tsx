@@ -14,6 +14,11 @@ interface Campus {
   name: string;
   name_en: string | null;
   address: string | null;
+  address_en: string | null;
+  slogan: string | null;
+  slogan_en: string | null;
+  affiliated: string | null;
+  affiliated_en: string | null;
   phone: string | null;
   email: string | null;
   website: string | null;
@@ -27,6 +32,11 @@ interface Form {
   name: string;
   name_en: string;
   address: string;
+  address_en: string;
+  slogan: string;
+  slogan_en: string;
+  affiliated: string;
+  affiliated_en: string;
   phone: string;
   email: string;
   website: string;
@@ -40,6 +50,11 @@ const toForm = (c: Campus): Form => ({
   name: c.name ?? "",
   name_en: c.name_en ?? "",
   address: c.address ?? "",
+  address_en: c.address_en ?? "",
+  slogan: c.slogan ?? "",
+  slogan_en: c.slogan_en ?? "",
+  affiliated: c.affiliated ?? "",
+  affiliated_en: c.affiliated_en ?? "",
   phone: c.phone ?? "",
   email: c.email ?? "",
   website: c.website ?? "",
@@ -96,7 +111,7 @@ export default function Campus() {
     setLoading(true);
     const { data, error } = await supabase
       .from("organizations")
-      .select("id,name,name_en,address,phone,email,website,head_name,established_on,academic_year_start_month,logo_url")
+      .select("id,name,name_en,address,address_en,slogan,slogan_en,affiliated,affiliated_en,phone,email,website,head_name,established_on,academic_year_start_month,logo_url")
       .eq("id", orgId)
       .maybeSingle();
     setLoading(false);
@@ -129,6 +144,11 @@ export default function Campus() {
         name: form.name.trim(),
         name_en: form.name_en.trim() || null,
         address: form.address.trim() || null,
+        address_en: form.address_en.trim() || null,
+        slogan: form.slogan.trim() || null,
+        slogan_en: form.slogan_en.trim() || null,
+        affiliated: form.affiliated.trim() || null,
+        affiliated_en: form.affiliated_en.trim() || null,
         phone: form.phone.trim() || null,
         email: form.email.trim() || null,
         website: form.website.trim() || null,
@@ -174,9 +194,14 @@ export default function Campus() {
         <div className="card space-y-4">
           {campus.logo_url && <img src={campus.logo_url} alt="" className="h-24 w-24 rounded-xl border border-slate-200 object-contain" />}
           <dl className="grid gap-6 sm:grid-cols-2">
-            <Item label={tx("क्याम्पसको नाम (नेपाली)", "Campus name (Nepali)")} value={campus.name} />
             <Item label={tx("क्याम्पसको नाम (English)", "Campus name (English)")} value={campus.name_en ?? ""} />
-            <Item label={tx("ठेगाना", "Address")} value={campus.address ?? ""} />
+            <Item label={tx("क्याम्पसको नाम (नेपाली)", "Campus name (Nepali)")} value={campus.name} />
+            <Item label={tx("ठेगाना (English)", "Address (English)")} value={campus.address_en ?? ""} />
+            <Item label={tx("ठेगाना (नेपाली)", "Address (Nepali)")} value={campus.address ?? ""} />
+            <Item label={tx("स्लोगन (English)", "Slogan (English)")} value={campus.slogan_en ?? ""} />
+            <Item label={tx("स्लोगन (नेपाली)", "Slogan (Nepali)")} value={campus.slogan ?? ""} />
+            <Item label={tx("संलग्नता (English)", "Affiliated (English)")} value={campus.affiliated_en ?? ""} />
+            <Item label={tx("संलग्नता (नेपाली)", "Affiliated (Nepali)")} value={campus.affiliated ?? ""} />
             <Item label={tx("क्याम्पस प्रमुख", "Campus Chief")} value={campus.head_name ?? ""} />
             <Item label={tx("फोन", "Phone")} value={campus.phone ?? ""} />
             <Item label={tx("इमेल", "Email")} value={campus.email ?? ""} />
@@ -190,16 +215,36 @@ export default function Campus() {
       {editing && (
         <form onSubmit={save} className="card grid gap-4 sm:grid-cols-2">
           <label className="block text-sm">
-            <span className="mb-1 block font-medium">{tx("क्याम्पसको नाम (नेपाली) *", "Campus name (Nepali) *")}</span>
-            <input className="field" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-          </label>
-          <label className="block text-sm">
             <span className="mb-1 block font-medium">{tx("क्याम्पसको नाम (English)", "Campus name (English)")}</span>
             <input className="field" value={form.name_en} onChange={(e) => setForm({ ...form, name_en: e.target.value })} />
           </label>
           <label className="block text-sm">
-            <span className="mb-1 block font-medium">{tx("ठेगाना", "Address")}</span>
+            <span className="mb-1 block font-medium">{tx("क्याम्पसको नाम (नेपाली) *", "Campus name (Nepali) *")}</span>
+            <input className="field" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          </label>
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium">{tx("ठेगाना (English)", "Address (English)")}</span>
+            <input className="field" value={form.address_en} onChange={(e) => setForm({ ...form, address_en: e.target.value })} />
+          </label>
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium">{tx("ठेगाना (नेपाली)", "Address (Nepali)")}</span>
             <input className="field" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+          </label>
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium">{tx("स्लोगन (English)", "Slogan (English)")}</span>
+            <input className="field" value={form.slogan_en} onChange={(e) => setForm({ ...form, slogan_en: e.target.value })} />
+          </label>
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium">{tx("स्लोगन (नेपाली)", "Slogan (Nepali)")}</span>
+            <input className="field" value={form.slogan} onChange={(e) => setForm({ ...form, slogan: e.target.value })} />
+          </label>
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium">{tx("संलग्नता (English)", "Affiliated (English)")}</span>
+            <input className="field" value={form.affiliated_en} onChange={(e) => setForm({ ...form, affiliated_en: e.target.value })} />
+          </label>
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium">{tx("संलग्नता (नेपाली)", "Affiliated (Nepali)")}</span>
+            <input className="field" value={form.affiliated} onChange={(e) => setForm({ ...form, affiliated: e.target.value })} />
           </label>
           <label className="block text-sm">
             <span className="mb-1 block font-medium">{tx("क्याम्पस प्रमुख", "Campus Chief")}</span>

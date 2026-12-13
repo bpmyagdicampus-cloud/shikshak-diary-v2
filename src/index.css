@@ -90,3 +90,25 @@ html.dark .tbl td { border-color: #1e293b; color: #e2e8f0; }
 html[data-font="sm"] { font-size: 14px; }
 html[data-font="md"] { font-size: 16px; }
 html[data-font="lg"] { font-size: 18px; }
+
+/* ---- v3 गाढा मोड: अक्षर र सतहको रङ (UI_RULES: light/dark दुबैमा पढ्न मिल्ने) ---- */
+html.dark .page-title, html.dark .section-title, html.dark .card-title, html.dark .text-slate-900 { color: #f1f5f9; }
+html.dark .text-slate-800 { color: #e2e8f0; }
+html.dark .text-slate-700, html.dark .body-text { color: #cbd5e1; }
+html.dark .text-slate-600, html.dark .text-slate-500, html.dark .helper { color: #94a3b8; }
+html.dark .text-slate-400 { color: #64748b; }
+html.dark .bg-white { background-color: #0f172a; }
+html.dark .bg-slate-50 { background-color: #0b1220; }
+html.dark .bg-slate-100 { background-color: #1e293b; }
+html.dark .border-slate-200 { border-color: #1e293b; }
+html.dark .border-slate-300 { border-color: #334155; }
+html.dark .divide-slate-100 > * + * { border-color: #1e293b; }
+html.dark .hover\:bg-slate-50:hover { background-color: #111c31; }
+html.dark .hover\:bg-slate-100:hover { background-color: #1e293b; }
+html.dark .btn-ghost { background-color: #0f172a; color: #e2e8f0; border-color: #334155; }
+html.dark .badge-neutral { background-color: #1e293b; color: #cbd5e1; }
+html.dark .skeleton { background-color: #1e293b; }
+html.dark .bg-brand-soft, html.dark .bg-indigo-50 { background-color: #1e1b4b; }
+html.dark .text-indigo-700, html.dark .text-brand { color: #a5b4fc; }
+html.dark input::placeholder, html.dark textarea::placeholder { color: #64748b; }
+html.dark .print-sheet, html.dark .print-sheet * { color: #0f172a; }

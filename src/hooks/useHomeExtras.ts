@@ -16,9 +16,9 @@ export function useCampusInfo(): CampusInfo | null {
   const [info, setInfo] = useState<CampusInfo | null>(null);
   useEffect(() => {
     if (!orgId) return;
-    supabase.from("organizations").select("name,name_en,address,head_name,logo_url").eq("id", orgId).maybeSingle().then(({ data }) => {
-      const d = data as { name: string; name_en: string | null; address: string | null; head_name: string | null; logo_url: string | null } | null;
-      setInfo(d ? { name: d.name, nameEn: d.name_en, address: d.address ?? "", addressEn: null, headName: d.head_name, logoUrl: d.logo_url } : null);
+    supabase.from("organizations").select("name,name_en,address,address_en,head_name,logo_url").eq("id", orgId).maybeSingle().then(({ data }) => {
+      const d = data as { name: string; name_en: string | null; address: string | null; address_en: string | null; head_name: string | null; logo_url: string | null } | null;
+      setInfo(d ? { name: d.name, nameEn: d.name_en, address: d.address ?? "", addressEn: d.address_en, headName: d.head_name, logoUrl: d.logo_url } : null);
     });
   }, [orgId]);
   return info;
