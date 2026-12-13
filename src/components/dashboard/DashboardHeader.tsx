@@ -1,4 +1,4 @@
-import { BookOpen, ClipboardList, Users } from "lucide-react";
+import { BookOpen, ClipboardList, Users, StickyNote } from "lucide-react";
 import { useT } from "../../lib/i18n";
 
 interface Props {
@@ -10,6 +10,8 @@ interface Props {
   canDiary: boolean;
   canPlans: boolean;
   canStudents: boolean;
+  canNotes?: boolean;
+  onNotes?: () => void;
   onDiary: () => void;
   onPlans: () => void;
   onStudents: () => void;
@@ -31,6 +33,12 @@ export default function DashboardHeader(p: Props) {
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
+        {p.canNotes && (
+          <button type="button" onClick={p.onNotes} className={btn}>
+            <StickyNote className="h-4 w-4 text-brand" aria-hidden="true" />
+            {tx("नयाँ नोट", "New note")}
+          </button>
+        )}
         {p.canDiary && (
           <button type="button" onClick={p.onDiary} className="btn">
             <BookOpen className="h-4 w-4" aria-hidden="true" />

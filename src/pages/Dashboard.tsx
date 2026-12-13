@@ -10,6 +10,8 @@ import DashboardHeader from "../components/dashboard/DashboardHeader";
 import KpiCards from "../components/dashboard/KpiCards";
 import RecentDiary from "../components/dashboard/RecentDiary";
 import UpcomingPlans from "../components/dashboard/UpcomingPlans";
+import PendingReminders from "../components/dashboard/PendingReminders";
+import { usePendingReminders } from "../hooks/usePendingReminders";
 
 /** गृहपृष्ठ: अभिवादन र मिति, KPI कार्ड, हालैका डायरी, र आगामी योजना (UI_RULES.md अनुसार) */
 export default function Dashboard() {
@@ -21,6 +23,7 @@ export default function Dashboard() {
 
   const isStaff = can.campusAdmin || can.deptHead;
   const data = useDashboardData(isStaff);
+  const reminders = usePendingReminders();
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? tx("शुभ प्रभात", "Good morning") : hour < 17 ? tx("शुभ दिन", "Good afternoon") : tx("शुभ सन्ध्या", "Good evening");
@@ -38,6 +41,8 @@ export default function Dashboard() {
         canDiary={can.teacher}
         canPlans={can.teacher || can.deptHead || can.campusAdmin}
         canStudents={isStaff}
+        canNotes={true}
+        onNotes={() => navigate("/records?tab=notes")}
         onDiary={() => navigate("/diary")}
         onPlans={() => navigate("/plans")}
         onStudents={() => navigate("/students")}
@@ -55,6 +60,8 @@ export default function Dashboard() {
           </button>
         </div>
       )}
+
+      <PendingReminders items={reminders.items} loading={reminders.loading} />
 
       <KpiCards
         isStaff={isStaff}

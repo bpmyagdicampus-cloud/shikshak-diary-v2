@@ -14,6 +14,7 @@ import AssessmentForm from "../components/records/AssessmentForm";
 import { kindLabel } from "../components/records/assessmentLabels";
 import InternalEvaluation from "../components/records/InternalEvaluation";
 import { useAssessmentTypes } from "../hooks/useAssessmentTypes";
+import { useSearchParams } from "react-router-dom";
 import ResearchActivities from "../components/research/ResearchActivities";
 import PeerObservations from "../components/peer/PeerObservations";
 import NotesPanel from "../components/notes/NotesPanel";
@@ -36,7 +37,9 @@ export default function Records() {
   const { tx, pick } = useT();
   const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
   const mine = useMyClassSubjectsForPlan();
-  const [tab, setTab] = useState<Tab>("assessment");
+  const [params] = useSearchParams();
+  const initialTab = params.get("tab");
+  const [tab, setTab] = useState<Tab>((initialTab as Tab) || "assessment");
   const [csFilter, setCsFilter] = useState("");
   const list = useAssessments(csFilter);
   const typeList = useAssessmentTypes();
