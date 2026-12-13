@@ -114,3 +114,10 @@ export const peerSchema = z.object({
   studentsCount: num(ERR.required).int(ERR.required).min(0, ERR.negative),
   scores: z.array(z.number().int().min(1, ERR.lhRange).max(5, ERR.lhRange)).length(10, ERR.required),
 });
+
+/* ---- नोट र रिमाइन्डर ---- */
+export const noteSchema = z.object({
+  date: z.string().min(1, ERR.required),
+  category: z.string().min(1, ERR.required),
+  title: z.string().trim().min(1, ERR.required).max(200, ERR.tooLong),
+});

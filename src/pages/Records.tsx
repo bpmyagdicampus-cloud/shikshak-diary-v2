@@ -16,6 +16,7 @@ import InternalEvaluation from "../components/records/InternalEvaluation";
 import { useAssessmentTypes } from "../hooks/useAssessmentTypes";
 import ResearchActivities from "../components/research/ResearchActivities";
 import PeerObservations from "../components/peer/PeerObservations";
+import NotesPanel from "../components/notes/NotesPanel";
 
 /** Records: Student assessment & exams (अन्य tab पछि) */
 
@@ -25,8 +26,7 @@ const TABS: { key: Tab; ne: string; en: string; ready: boolean }[] = [
   { key: "assessment", ne: "विद्यार्थी मूल्याङ्कन", en: "Student assessment", ready: true },
   { key: "research", ne: "अनुसन्धान र क्रियाकलाप", en: "Research & activities", ready: true },
   { key: "peer", ne: "सहकर्मी अवलोकन", en: "Peer observation", ready: true },
-  { key: "notes", ne: "आजका नोट", en: "Today's notes", ready: false },
-  { key: "reminders", ne: "रिमाइन्डर", en: "Reminders", ready: false },
+  { key: "notes", ne: "नोट र रिमाइन्डर", en: "Notes & reminders", ready: true },
   { key: "leave", ne: "बिदा", en: "Leave", ready: false },
 ];
 
@@ -122,8 +122,9 @@ export default function Records() {
 
       {tab === "research" && <ResearchActivities />}
       {tab === "peer" && <PeerObservations />}
+      {tab === "notes" && <NotesPanel />}
 
-      {tab !== "assessment" && tab !== "research" && tab !== "peer" && (
+      {tab !== "assessment" && tab !== "research" && tab !== "peer" && tab !== "notes" && (
         <div className="card py-12 text-center"><p className="card-title">{tx("यो भाग छिट्टै थपिनेछ", "This section will be added soon")}</p></div>
       )}
 
