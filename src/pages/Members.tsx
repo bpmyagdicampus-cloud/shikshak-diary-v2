@@ -6,6 +6,7 @@ import NewUserForm from "../components/NewUserForm";
 import { useAuth } from "../lib/auth";
 import { useT } from "../lib/i18n";
 import EmptyState from "../components/common/EmptyState";
+import DateField from "../components/common/DateField";
 
 type Dept = { id: string; name: string; name_en?: string | null };
 type Row = {
@@ -148,38 +149,27 @@ export default function Members() {
     await load(orgId);
   };
 
-  const saveDetails = async () => {
-    if (!sel) return;
-    setBusy(true);
-    const { error } = await supabase
-      .from("profiles")
-      .update({ address: fAddress.trim(), designation: fDesig.trim(), qualification: fQual.trim(), joined_on: fJoined || null })
-      .eq("id", sel.user_id);
-    setBusy(false);
-    if (error) return setMsg(error.message);
-    setOk(true);
-    setMsg(tx("व्यक्तिगत विवरण सेभ भयो", "Personal details saved"));
-    await load(orgId);
-  };
-
-  const saveProfile = () =>
-    sel && run(tx("प्रोफाइल सेभ भयो", "Profile saved"), { action: "update_profile", user_id: sel.user_id, full_name: fName, phone: fPhone });
-
-  const saveEmail = () =>
-    sel && fEmail !== (sel.email ?? "") &&
-    run(tx("इमेल सेभ भयो", "Email saved"), { action: "update_email", user_id: sel.user_id, email: fEmail });
-
-  const saveMembership = () => {
+  const saveAll = async () => {
     if (!sel) return;
     const needsDept = fRole === "department_head" || fRole === "teacher";
     if (needsDept && !fDept) return setMsg(tx("विभाग छान्नुहोस्।", "Select a department."));
-    return run(tx("भूमिका/विभाग सेभ भयो", "Role and department saved"), {
-      action: "set_membership",
-      membership_id: sel.id,
-      role: fRole,
-      department_id: needsDept ? fDept : null,
-      is_active: fActive,
-    });
+    setBusy(true);
+    setMsg("");
+    setOk(false);
+    const steps: (() => Promise<string | null>)[] = [
+      async () => (await manage({ action: "update_profile", user_id: sel.user_id, full_name: fName, phone: fPhone })).error,
+      async () => (await supabase.from("profiles").update({ address: fAddress.trim(), designation: fDesig.trim(), qualification: fQual.trim(), joined_on: fJoined || null }).eq("id", sel.user_id)).error?.message ?? null,
+      async () => (fEmail !== (sel.email ?? "") ? (await manage({ action: "update_email", user_id: sel.user_id, email: fEmail })).error : null),
+      async () => (await manage({ action: "set_membership", membership_id: sel.id, role: fRole, department_id: needsDept ? fDept : null, is_active: fActive })).error,
+    ];
+    for (const step of steps) {
+      const err = await step();
+      if (err) { setBusy(false); return setMsg(err); }
+    }
+    setBusy(false);
+    setOk(true);
+    setMsg(tx("सबै विवरण सेभ भयो", "All details saved"));
+    await load(orgId);
   };
 
   const resetPassword = () => {
@@ -247,17 +237,15 @@ export default function Members() {
             <div className="card space-y-4">
               <div className="font-semibold">{tx("सदस्यको विवरण", "Member details")}</div>
 
-              <label className="block text-sm">
-                <span className="mb-1 block font-medium">{tx("पूरा नाम", "Full name")}</span>
-                <input className={inputCls} value={fName} onChange={(e) => setFName(e.target.value)} />
-              </label>
-              <label className="block text-sm">
-                <span className="mb-1 block font-medium">{tx("फोन", "Phone")}</span>
-                <input className={inputCls} value={fPhone} onChange={(e) => setFPhone(e.target.value)} />
-              </label>
-              <button className="btn-ghost text-sm" disabled={busy} onClick={() => void saveProfile()}>{tx("नाम/फोन सेभ", "Save name/phone")}</button>
-
-              <div className="grid gap-3 border-t border-slate-200 pt-4 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="block text-sm">
+                  <span className="mb-1 block font-medium">{tx("पूरा नाम", "Full name")}</span>
+                  <input className={inputCls} value={fName} onChange={(e) => setFName(e.target.value)} />
+                </label>
+                <label className="block text-sm">
+                  <span className="mb-1 block font-medium">{tx("फोन", "Phone")}</span>
+                  <input className={inputCls} value={fPhone} onChange={(e) => setFPhone(e.target.value)} />
+                </label>
                 <label className="block text-sm sm:col-span-2">
                   <span className="mb-1 block font-medium">{tx("ठेगाना", "Address")}</span>
                   <input className={inputCls} value={fAddress} onChange={(e) => setFAddress(e.target.value)} />
@@ -270,20 +258,13 @@ export default function Members() {
                   <span className="mb-1 block font-medium">{tx("योग्यता", "Qualification")}</span>
                   <input className={inputCls} value={fQual} onChange={(e) => setFQual(e.target.value)} />
                 </label>
+                <div className="sm:col-span-2">
+                  <DateField id="member-joined" label={tx("नियुक्ति मिति", "Joined on")} value={fJoined} onChange={setFJoined} />
+                </div>
                 <label className="block text-sm sm:col-span-2">
-                  <span className="mb-1 block font-medium">{tx("नियुक्ति मिति (AD)", "Joined on (AD)")}</span>
-                  <input className={inputCls} type="date" value={fJoined} onChange={(e) => setFJoined(e.target.value)} />
+                  <span className="mb-1 block font-medium">{tx("लगइन इमेल", "Login email")}</span>
+                  <input className={inputCls} type="email" value={fEmail} onChange={(e) => setFEmail(e.target.value)} />
                 </label>
-                <button className="btn-ghost text-sm sm:col-span-2" disabled={busy} onClick={() => void saveDetails()}>{tx("व्यक्तिगत विवरण सेभ", "Save personal details")}</button>
-              </div>
-
-              <label className="block text-sm">
-                <span className="mb-1 block font-medium">{tx("लगइन इमेल", "Login email")}</span>
-                <input className={inputCls} type="email" value={fEmail} onChange={(e) => setFEmail(e.target.value)} />
-              </label>
-              <button className="btn-ghost text-sm" disabled={busy || fEmail === (sel.email ?? "")} onClick={() => void saveEmail()}>{tx("इमेल सेभ", "Save email")}</button>
-
-              <div className="border-t border-slate-200 pt-4 grid gap-3 sm:grid-cols-2">
                 <label className="block text-sm">
                   <span className="mb-1 block font-medium">{tx("भूमिका (यो क्याम्पसमा)", "Role (this campus)")}</span>
                   <select className={inputCls} value={fRole} onChange={(e) => setFRole(e.target.value)} disabled={!can.superAdmin && fRole === "admin"}>
@@ -304,9 +285,13 @@ export default function Members() {
                   {tx("यो क्याम्पसमा सक्रिय (अनचेक = निष्क्रिय)", "Active in this campus (uncheck = deactivate)")}
                 </label>
               </div>
-              <button className="btn text-sm" disabled={busy} onClick={() => void saveMembership()}>{tx("भूमिका/विभाग सेभ", "Save role/department")}</button>
 
-              <div className="border-t border-slate-200 pt-4 flex flex-wrap gap-2">
+              <div className="flex flex-col gap-3 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-between">
+                <p className="helper">{tx("सबै परिवर्तन एकैपटक सेभ हुन्छन्।", "All changes are saved together.")}</p>
+                <button className="btn min-h-[44px] sm:min-h-[40px]" disabled={busy} onClick={() => void saveAll()}>{tx("सबै विवरण सेभ गर्नुहोस्", "Save all details")}</button>
+              </div>
+
+              <div className="flex flex-wrap gap-2 border-t border-slate-200 pt-4">
                 <button className="btn-ghost text-sm" disabled={busy} onClick={() => void resetPassword()}>{tx("पासवर्ड रिसेट", "Reset password")}</button>
                 <button className="btn-ghost text-sm text-red-600" disabled={busy} onClick={() => void removeMember()}>{tx("सदस्यता हटाउनुहोस्", "Remove membership")}</button>
               </div>
