@@ -31,7 +31,7 @@ export default function Shell() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const barRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLElement>(null);
 
   useEffect(() => { applyAppearance(theme, font); }, [theme, font]);
 
@@ -110,7 +110,7 @@ export default function Shell() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       {/* ऊपरको पट्टी */}
-      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 print:hidden">
+      <header ref={barRef} className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 print:hidden">
         <div className="flex h-16 items-center gap-3 px-4 sm:px-6">
           <button type="button" className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 lg:hidden dark:text-slate-300 dark:hover:bg-slate-800" onClick={() => setDrawerOpen(true)} aria-label={tx("मेनु खोल्नुहोस्", "Open menu")}>
             <Menu className="h-5 w-5" aria-hidden="true" />
@@ -175,8 +175,8 @@ export default function Shell() {
         </div>
 
         {/* माथिको मेनु (desktop) */}
-        <nav ref={barRef} aria-label={tx("मुख्य मेनु", "Main menu")} className="hidden bg-indigo-700 lg:block dark:bg-indigo-900">
-          <div className="flex items-center gap-1 overflow-x-auto px-4 py-1 no-scrollbar sm:px-6">
+        <nav aria-label={tx("मुख्य मेनु", "Main menu")} className="hidden bg-indigo-700 lg:block dark:bg-indigo-900">
+          <div className="flex flex-wrap items-center gap-1 px-4 py-1 sm:px-6">
             {visibleMain.map((it) => <NavItem key={it.to} it={it} />)}
             {visibleGroups.map((g) => (
               <div key={g.key} className="relative">

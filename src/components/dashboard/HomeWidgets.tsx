@@ -1,4 +1,4 @@
-import { CalendarDays, School, Clock, BookOpenCheck } from "lucide-react";
+import { CalendarDays, School, Clock, BookOpenCheck, Phone, Mail, Globe } from "lucide-react";
 import { useT } from "../../lib/i18n";
 import { displayDate } from "../../lib/dates";
 import { useAuthStore } from "../../lib/store";
@@ -20,7 +20,11 @@ export function CampusCard({ info, greeting, dateBs }: { info: CampusInfo | null
           <div className="min-w-0">
             <h1 className="truncate text-xl font-bold leading-tight sm:text-2xl">{name || tx("क्याम्पस", "Campus")}</h1>
             {address && <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{address}</p>}
-            {info?.headName && <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">{tx("क्याम्पस प्रमुख", "Campus Chief")}: {info.headName}</p>}
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600 dark:text-slate-300">
+              {info?.phone && <span className="inline-flex items-center gap-1.5"><Phone className="h-3.5 w-3.5 text-indigo-600" aria-hidden="true" /><span className="num">{info.phone}</span></span>}
+              {info?.email && <span className="inline-flex items-center gap-1.5"><Mail className="h-3.5 w-3.5 text-indigo-600" aria-hidden="true" /><span className="break-all">{info.email}</span></span>}
+              {info?.website && <span className="inline-flex items-center gap-1.5"><Globe className="h-3.5 w-3.5 text-indigo-600" aria-hidden="true" /><span className="break-all">{info.website}</span></span>}
+            </div>
           </div>
         </div>
         <div className="w-full rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-5 py-4 text-white shadow-md sm:w-auto sm:min-w-[14rem]">

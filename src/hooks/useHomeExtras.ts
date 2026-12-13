@@ -6,7 +6,7 @@ import { todayIso, addDays } from "../lib/calendarDays";
 
 /** गृहपृष्ठका थप विवरण: क्याम्पस कार्ड, आजका कक्षा, कक्षा प्रगति, र आगामी कार्यक्रम */
 
-export interface CampusInfo { name: string; nameEn: string | null; address: string; addressEn: string | null; headName: string | null; logoUrl: string | null }
+export interface CampusInfo { name: string; nameEn: string | null; address: string; addressEn: string | null; phone: string; email: string; website: string; logoUrl: string | null }
 export interface TodayClass { id: string; label: string; topic: string; lh: number }
 export interface ClassProgressRow { id: string; label: string; done: number; planned: number }
 export interface UpcomingEvent { id: string; title: string; date: string; endDate: string | null; type: string }
@@ -16,9 +16,9 @@ export function useCampusInfo(): CampusInfo | null {
   const [info, setInfo] = useState<CampusInfo | null>(null);
   useEffect(() => {
     if (!orgId) return;
-    supabase.from("organizations").select("name,name_en,address,address_en,head_name,logo_url").eq("id", orgId).maybeSingle().then(({ data }) => {
-      const d = data as { name: string; name_en: string | null; address: string | null; address_en: string | null; head_name: string | null; logo_url: string | null } | null;
-      setInfo(d ? { name: d.name, nameEn: d.name_en, address: d.address ?? "", addressEn: d.address_en, headName: d.head_name, logoUrl: d.logo_url } : null);
+    supabase.from("organizations").select("name,name_en,address,address_en,phone,email,website,logo_url").eq("id", orgId).maybeSingle().then(({ data }) => {
+      const d = data as { name: string; name_en: string | null; address: string | null; address_en: string | null; phone: string | null; email: string | null; website: string | null; logo_url: string | null } | null;
+      setInfo(d ? { name: d.name, nameEn: d.name_en, address: d.address ?? "", addressEn: d.address_en, phone: d.phone ?? "", email: d.email ?? "", website: d.website ?? "", logoUrl: d.logo_url } : null);
     });
   }, [orgId]);
   return info;
