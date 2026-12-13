@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { KeyRound, Mail, UserCog, LogOut, ChevronDown } from "lucide-react";
 import { useAuth } from "../../lib/auth";
 import { useT } from "../../lib/i18n";
@@ -66,9 +67,14 @@ export default function ProfileMenu() {
         </div>
       )}
 
-      {modal === "password" && <ChangePasswordModal onClose={() => setModal(null)} />}
-      {modal === "email" && <ChangeEmailModal onClose={() => setModal(null)} />}
-      {modal === "profile" && <EditProfileModal onClose={() => setModal(null)} />}
+      {modal && createPortal(
+        <>
+          {modal === "password" && <ChangePasswordModal onClose={() => setModal(null)} />}
+          {modal === "email" && <ChangeEmailModal onClose={() => setModal(null)} />}
+          {modal === "profile" && <EditProfileModal onClose={() => setModal(null)} />}
+        </>,
+        document.body
+      )}
     </div>
   );
 }
