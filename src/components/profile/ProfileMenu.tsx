@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { KeyRound, Mail, UserCog, LogOut, ChevronDown } from "lucide-react";
+import { UserCog, LogOut, ChevronDown, X } from "lucide-react";
 import { useAuth } from "../../lib/auth";
 import { useT } from "../../lib/i18n";
-import { ChangePasswordModal, ChangeEmailModal, EditProfileModal } from "./ProfileForms";
+import Account from "../../pages/Account";
 
 /** माथिको दायाँ कुनाको प्रोफाइल मेनु: फोटो, नाम, भूमिका, इमेल; र सबै कार्य (लग आउट सहित) भित्र */
 
-type Modal = "password" | "email" | "profile" | null;
+type Modal = "account" | null;
 
 export default function ProfileMenu() {
   const { tx } = useT();
@@ -55,9 +55,7 @@ export default function ProfileMenu() {
             </div>
           </div>
           <div className="p-2">
-            <button type="button" role="menuitem" className={itemCls} onClick={() => { setOpen(false); setModal("password"); }}><KeyRound className="h-4 w-4 text-indigo-600" aria-hidden="true" />{tx("पासवर्ड परिवर्तन", "Change password")}</button>
-            <button type="button" role="menuitem" className={itemCls} onClick={() => { setOpen(false); setModal("email"); }}><Mail className="h-4 w-4 text-indigo-600" aria-hidden="true" />{tx("इमेल परिवर्तन", "Change email")}</button>
-            <button type="button" role="menuitem" className={itemCls} onClick={() => { setOpen(false); setModal("profile"); }}><UserCog className="h-4 w-4 text-indigo-600" aria-hidden="true" />{tx("प्रोफाइल सम्पादन", "Edit profile")}</button>
+            <button type="button" role="menuitem" className={itemCls} onClick={() => { setOpen(false); setModal("account"); }}><UserCog className="h-4 w-4 text-indigo-600" aria-hidden="true" />{tx("प्रोफाइल सम्पादन (पासवर्ड सहित)", "Edit profile (incl. password)")}</button>
           </div>
           <div className="border-t border-slate-200 p-2 dark:border-slate-800">
             <button type="button" role="menuitem" className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40" onClick={() => void signOut()}>
@@ -67,12 +65,16 @@ export default function ProfileMenu() {
         </div>
       )}
 
-      {modal && createPortal(
-        <>
-          {modal === "password" && <ChangePasswordModal onClose={() => setModal(null)} />}
-          {modal === "email" && <ChangeEmailModal onClose={() => setModal(null)} />}
-          {modal === "profile" && <EditProfileModal onClose={() => setModal(null)} />}
-        </>,
+      {modal === "account" && createPortal(
+        <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-900/50 p-3 sm:p-6" role="dialog" aria-modal="true" aria-label={tx("मेरो खाता", "My account")} onMouseDown={(e) => { if (e.target === e.currentTarget) setModal(null); }}>
+          <div className="w-full max-w-3xl rounded-2xl bg-slate-50 shadow-2xl dark:bg-slate-950">
+            <div className="flex items-center justify-between gap-3 rounded-t-2xl bg-indigo-600 px-5 py-4 text-white">
+              <div className="min-w-0"><p className="truncate text-base font-semibold">{tx("मेरो खाता", "My account")}</p><p className="truncate text-xs text-indigo-100">{tx("प्रोफाइल, फोटो, व्यक्तिगत विवरण र पासवर्ड", "Profile, photo, personal details and password")}</p></div>
+              <button type="button" onClick={() => setModal(null)} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg hover:bg-white/15" aria-label={tx("बन्द गर्नुहोस्", "Close")}><X className="h-5 w-5" aria-hidden="true" /></button>
+            </div>
+            <div className="p-4 sm:p-6"><Account /></div>
+          </div>
+        </div>,
         document.body
       )}
     </div>

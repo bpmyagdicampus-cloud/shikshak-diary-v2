@@ -22,12 +22,12 @@ export function adIsoToBs(iso: string): string {
 }
 
 /** प्रयोगकर्ताको पसन्द अनुसार देखाउने */
-/** सबै मितिको एउटै ढाँचा: yy/mm/dd (BS वा AD, प्रयोगकर्ताको छनोट अनुसार) */
+/** सबै मितिको एउटै ढाँचा: yyyy/mm/dd (BS वा AD, प्रयोगकर्ताको छनोट अनुसार) */
 export function displayDate(iso: string, pref: "bs" | "ad"): string {
   if (!iso) return "";
   const full = pref === "bs" ? adIsoToBs(iso) : iso;
   const [y, m, d] = full.split("-");
-  return `${y.slice(-2)}/${m}/${d}`;
+  return `${y}/${m}/${d}`;
 }
 
 /** शैक्षिक वर्षको नाम: श्रावण (महिना 4) देखि सुरु हुने BS वर्ष */

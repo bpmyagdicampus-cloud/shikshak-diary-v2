@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   Home, NotebookPen, CalendarRange, Users, GraduationCap, ClipboardList, BarChart3, ShieldCheck,
-  Settings, Building2, School, BookMarked, UserCog, CalendarDays, Layers, Menu, X, Search,
+  Settings, Building2, School, BookMarked, CalendarDays, Layers, Menu, X, Search,
   ChevronDown, Sun, Moon, Bell,
 } from "lucide-react";
 import { useAuth } from "../lib/auth";
@@ -55,7 +55,6 @@ export default function Shell() {
     { to: "/reports", ne: "प्रतिवेदन", en: "Reports", icon: BarChart3, show: can.campusAdmin || can.deptHead || can.superAdmin },
     { to: "/audit", ne: "गतिविधि अभिलेख", en: "Audit logs", icon: ShieldCheck, show: can.campusAdmin || can.deptHead },
     { to: "/calendar", ne: "वार्षिक भित्तेपात्रो", en: "Annual calendar", icon: CalendarDays, show: true },
-    { to: "/account", ne: "मेरो खाता", en: "My account", icon: UserCog, show: true },
     { to: "/superadmins", ne: "सुपर एडमिन", en: "Super admins", icon: GraduationCap, show: can.superAdmin },
   ];
 

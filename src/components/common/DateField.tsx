@@ -64,7 +64,7 @@ function monthGrid(p: Parts, cal: "bs" | "ad"): { days: number; startDow: number
 
 /** "yy/mm/dd" वा "yyyy/mm/dd" (/ वा - सँग) बुझ्ने */
 function parseTyped(s: string, cal: "bs" | "ad"): string | null {
-  const m = s.trim().match(/^(\d{2}|\d{4})[/-](\d{1,2})[/-](\d{1,2})$/);
+  const m = s.trim().match(/^(\d{4}|\d{2})[/-](\d{1,2})[/-](\d{1,2})$/);
   if (!m) return null;
   let y = Number(m[1]);
   if (y < 100) y += 2000;
@@ -75,7 +75,7 @@ function parseTyped(s: string, cal: "bs" | "ad"): string | null {
 export function formatYyMmDd(iso: string, cal: "bs" | "ad"): string {
   const p = partsOf(iso, cal);
   if (!p) return "";
-  return `${pad(p.y % 100)}/${pad(p.m)}/${pad(p.d)}`;
+  return `${p.y}/${pad(p.m)}/${pad(p.d)}`;
 }
 
 interface Props {
@@ -131,7 +131,7 @@ export default function DateField({ label, value, onChange, id, disabled }: Prop
     <div ref={ref} className="relative">
       <label htmlFor={id} className="mb-1 block text-sm font-medium">{label}</label>
       <div className="flex items-stretch">
-        <input id={id} disabled={disabled} inputMode="numeric" placeholder="yy/mm/dd" value={text}
+        <input id={id} disabled={disabled} inputMode="numeric" placeholder="yyyy/mm/dd" value={text}
           onChange={(e) => setText(e.target.value)} onBlur={commitText} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commitText(); } }}
           className="h-11 w-full rounded-l-lg border border-r-0 border-slate-300 bg-white px-3 text-sm num outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950" />
         <button type="button" disabled={disabled} onClick={() => { setView(selected ?? todayP!); setOpen((v) => !v); }} aria-label={tx("क्यालेन्डर खोल्नुहोस्", "Open calendar")}
@@ -139,7 +139,7 @@ export default function DateField({ label, value, onChange, id, disabled }: Prop
           <CalendarDays className="h-5 w-5" aria-hidden="true" />
         </button>
       </div>
-      <p className="mt-1 text-[11px] text-slate-500">{cal === "bs" ? tx("नेपाली (BS) मिति", "Nepali (BS) date") : tx("English (AD) date", "English (AD) date")} · yy/mm/dd</p>
+      <p className="mt-1 text-[11px] text-slate-500">{cal === "bs" ? tx("नेपाली (BS) मिति", "Nepali (BS) date") : tx("English (AD) date", "English (AD) date")} · yyyy/mm/dd</p>
 
       {open && (
         <div className="absolute left-0 top-full z-[70] mt-2 w-72 rounded-xl border border-slate-200 bg-white p-3 shadow-2xl dark:border-slate-700 dark:bg-slate-900" role="dialog" aria-label={label}>
