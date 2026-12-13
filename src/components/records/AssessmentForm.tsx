@@ -2,7 +2,6 @@ import { useT } from "../../lib/i18n";
 import BsDateInput from "../common/BsDateInput";
 import FieldError from "../common/FieldError";
 import PlanField from "../plans/PlanField";
-import { KIND_LIST, kindLabel } from "./assessmentLabels";
 import type { AssessmentDraft, MarkEntry, RosterStudent } from "../../hooks/useAssessments";
 
 /** मूल्याङ्कन फारम: मिति, प्रकार, शीर्षक, पूर्णाङ्क, र विद्यार्थी अनुसार प्राप्ताङ्क/टिप्पणी */
@@ -17,9 +16,10 @@ interface Props {
   setMarks: (m: Record<string, MarkEntry>) => void;
   csOptions: { id: string; label: string }[];
   errors: Record<string, string>;
+  kinds: { code: string; label: string }[];
 }
 
-export default function AssessmentForm({ d, setD, roster, marks, setMarks, csOptions, errors }: Props) {
+export default function AssessmentForm({ d, setD, roster, marks, setMarks, csOptions, errors, kinds }: Props) {
   const { tx } = useT();
   const setMark = (sid: string, patch: Partial<MarkEntry>) =>
     setMarks({ ...marks, [sid]: { marks: marks[sid]?.marks ?? "", comment: marks[sid]?.comment ?? "", ...patch } });
@@ -37,7 +37,7 @@ export default function AssessmentForm({ d, setD, roster, marks, setMarks, csOpt
         <div><BsDateInput label={tx("मिति", "Date")} value={d.date} onChange={(iso) => setD({ ...d, date: iso })} /><FieldError code={errors.date} /></div>
         <PlanField label={tx("प्रकार *", "Type *")}>
           <select className={INPUT} value={d.kind} onChange={(e) => setD({ ...d, kind: e.target.value as AssessmentDraft["kind"] })}>
-            {KIND_LIST.map((k) => <option key={k} value={k}>{kindLabel(k, tx)}</option>)}
+            {kinds.map((k) => <option key={k.code} value={k.code}>{k.label}</option>)}
           </select>
           <FieldError code={errors.kind} />
         </PlanField>

@@ -12,6 +12,8 @@ import RecordModal from "../components/common/RecordModal";
 import ItemMenu, { type ItemAction } from "../components/ItemMenu";
 import AssessmentForm from "../components/records/AssessmentForm";
 import { kindLabel } from "../components/records/assessmentLabels";
+import InternalEvaluation from "../components/records/InternalEvaluation";
+import { useAssessmentTypes } from "../hooks/useAssessmentTypes";
 
 /** Records: Student assessment & exams (अन्य tab पछि) */
 
@@ -19,7 +21,7 @@ type Tab = "assessment" | "internal" | "research" | "peer" | "notes" | "reminder
 
 const TABS: { key: Tab; ne: string; en: string; ready: boolean }[] = [
   { key: "assessment", ne: "विद्यार्थी मूल्याङ्कन", en: "Student assessment", ready: true },
-  { key: "internal", ne: "आन्तरिक मूल्याङ्कन", en: "Internal evaluation", ready: false },
+  { key: "internal", ne: "आन्तरिक मूल्याङ्कन", en: "Internal evaluation", ready: true },
   { key: "research", ne: "अनुसन्धान र क्रियाकलाप", en: "Research & activities", ready: false },
   { key: "peer", ne: "सहकर्मी अवलोकन", en: "Peer observation", ready: false },
   { key: "notes", ne: "आजका नोट", en: "Today's notes", ready: false },
@@ -36,6 +38,8 @@ export default function Records() {
   const [tab, setTab] = useState<Tab>("assessment");
   const [csFilter, setCsFilter] = useState("");
   const list = useAssessments(csFilter);
+  const typeList = useAssessmentTypes();
+  const kinds = typeList.types.filter((t) => t.isActive).map((t) => ({ code: t.code, label: tx(t.nameNe, t.nameEn) }));
   const [modal, setModal] = useState<ModalState>(null);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -114,7 +118,9 @@ export default function Records() {
         ))}
       </div>
 
-      {tab !== "assessment" && (
+      {tab === "internal" && <InternalEvaluation csOptions={csOptions} campusName={useAuthStore.getState().campuses.find((c) => c.id === useAuthStore.getState().currentCampusId)?.name ?? ""} />}
+
+      {tab !== "assessment" && tab !== "internal" && (
         <div className="card py-12 text-center"><p className="card-title">{tx("यो भाग छिट्टै थपिनेछ", "This section will be added soon")}</p></div>
       )}
 
@@ -196,6 +202,7 @@ export default function Records() {
               setMarks={(m) => setModal({ ...modal, marks: m })}
               csOptions={csOptions}
               errors={errs}
+              kinds={kinds}
             />
           }
           canEdit={modal.mode === "view"}

@@ -12,5 +12,5 @@ export function kindLabel(k: AssessKind, tx: (ne: string, en: string) => string)
     presentation: tx("प्रस्तुति", "Presentation"),
     other: tx("अन्य", "Other"),
   };
-  return map[k];
+  return map[k] ?? k;
 }
