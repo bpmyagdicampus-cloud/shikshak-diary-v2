@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   Home, NotebookPen, CalendarRange, Users, GraduationCap, ClipboardList, BarChart3, ShieldCheck,
-  Settings, Building2, School, BookMarked, UserCog, CalendarDays, Layers, Menu, X, Search, LogOut,
+  Settings, Building2, School, BookMarked, UserCog, CalendarDays, Layers, Menu, X, Search,
   ChevronDown, Sun, Moon, Bell,
 } from "lucide-react";
 import { useAuth } from "../lib/auth";
@@ -11,6 +11,7 @@ import { prefetchRoute } from "../lib/prefetch";
 import { displayDate } from "../lib/dates";
 import { todayIso } from "../lib/calendarDays";
 import { applyAppearance, readFont, readTheme, type FontSize, type Theme } from "../lib/theme";
+import ProfileMenu from "./profile/ProfileMenu";
 
 /** v3 Shell: गाढा इन्डिगो माथिको मेनु, Title Case अंग्रेजी लेबल, सेटिङ प्यानल (थिम, फन्ट, भाषा), र मोबाइलमा drawer */
 
@@ -21,7 +22,7 @@ interface Group { key: string; ne: string; en: string; icon: typeof Home; show: 
 export const titleCase = (s: string) => s.replace(/\b([a-z])/g, (m) => m.toUpperCase());
 
 export default function Shell() {
-  const { profile, can, orgOptions, activeOrgId, setActiveOrg, signOut } = useAuth();
+  const { profile, can, orgOptions, activeOrgId, setActiveOrg } = useAuth();
   const { lang, setLang, tx, pick } = useT();
   const location = useLocation();
   const navigate = useNavigate();
@@ -161,17 +162,7 @@ export default function Shell() {
               </div>
             )}
           </div>
-          {/* प्रयोगकर्ता */}
-          <div className="hidden items-center gap-2 border-l border-slate-200 pl-3 sm:flex dark:border-slate-700">
-            {profile?.avatar_url ? <img src={profile.avatar_url} alt="" className="h-9 w-9 rounded-full object-cover" /> : <span className="flex h-9 w-9 items-center justify-center rounded-full bg-indigo-100 text-xs font-semibold text-indigo-700 dark:bg-indigo-900 dark:text-indigo-200">{initials || "U"}</span>}
-            <div className="hidden min-w-0 md:block">
-              <p className="max-w-[9rem] truncate text-sm font-medium leading-tight">{userName}</p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">{can.campusAdmin ? tx("क्याम्पस प्रमुख / एडमिन", "Admin") : can.deptHead ? tx("विभाग प्रमुख", "Department head") : can.superAdmin ? tx("सुपर एडमिन", "Super admin") : tx("शिक्षक", "Teacher")}</p>
-            </div>
-            <button type="button" onClick={() => void signOut()} className="ml-1 inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 text-sm text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">
-              <LogOut className="h-4 w-4" aria-hidden="true" />{tx("बाहिर", "Sign out")}
-            </button>
-          </div>
+          <ProfileMenu />
         </div>
 
         {/* माथिको मेनु (desktop) */}
