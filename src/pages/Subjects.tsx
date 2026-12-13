@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "../lib/supabase";
 import { useT } from "../lib/i18n";
+import EmptyState from "../components/common/EmptyState";
 import { useSetupHierarchy } from "../hooks/useSetupHierarchy";
 import { useTeachers } from "../hooks/useCampusData";
 import SetupHierarchyForm from "../components/setup/SetupHierarchyForm";
@@ -255,7 +256,10 @@ export default function Subjects() {
         {loading && <p className="text-sm text-slate-500">{tx("लोड हुँदैछ…", "Loading…")}</p>}
         {loadError && <p className="text-sm text-red-600">{loadError}</p>}
         {!loading && !loadError && orgId && academicYearId && visible.length === 0 && (
-          <p className="text-sm text-slate-500">{tx("कुनै कक्षा-विषय छैन।", "No class-subjects yet.")}</p>
+          <EmptyState
+            title={tx("कुनै कक्षा-विषय छैन।", "No class-subjects yet.")}
+            hint={tx("माथिको फारममा कक्षा, विषय, र शिक्षक छान्नुहोस्, र साप्ताहिक LH भरेर Add थिच्नुहोस्।", "In the form above, select class, subject and teacher, enter weekly LH, then press Add.")}
+          />
         )}
 
         <div className="space-y-2">

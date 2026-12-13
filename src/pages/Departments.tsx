@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { supabase } from "../lib/supabase";
 import { useT } from "../lib/i18n";
+import EmptyState from "../components/common/EmptyState";
 import { useAuthStore } from "../lib/store";
 import { asRows, writeOp } from "../lib/crud";
 import ItemMenu, { ArchivedToggle, type ItemAction } from "../components/ItemMenu";
@@ -326,7 +327,7 @@ export default function Departments() {
                     </div>
                   );
                 })}
-                {count === 0 && <p className="helper py-1">{tx("कार्यक्रम छैन", "No programs")}</p>}
+                {count === 0 && <EmptyState compact title={tx("कार्यक्रम छैन", "No programs")} hint={tx("माथिको \"नयाँ कार्यक्रम\" फारममा यो विभाग छान्नुहोस् र कार्यक्रमको नाम लेख्नुहोस्।", "Pick this department in the \"New program\" form above and enter the program name.")} />}
               </div>
             </div>
           );

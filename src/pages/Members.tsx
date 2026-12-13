@@ -5,6 +5,7 @@ import OrgSelect from "../components/OrgSelect";
 import NewUserForm from "../components/NewUserForm";
 import { useAuth } from "../lib/auth";
 import { useT } from "../lib/i18n";
+import EmptyState from "../components/common/EmptyState";
 
 type Dept = { id: string; name: string; name_en?: string | null };
 type Row = {
@@ -215,7 +216,12 @@ export default function Members() {
       <div className="grid gap-4 lg:grid-cols-[1fr_1fr]">
         {/* सूची */}
         <div className="space-y-2">
-          {!rows.length && <p className="text-sm text-slate-500">{tx("यस क्याम्पसमा कुनै सदस्य छैन।", "No members in this campus.")}</p>}
+          {!rows.length && (
+            <EmptyState
+              title={tx("यस क्याम्पसमा कुनै सदस्य छैन।", "No members in this campus.")}
+              hint={tx("माथिको \"Create new user\" बटनबाट नयाँ खाता बनाउनुहोस्। शिक्षकलाई पढाउने कक्षा-विषय Setup → विषय बाट तोक्नुहोस्।", "Use \"Create new user\" above to add an account. Assign teaching subjects from Setup → Subjects.")}
+            />
+          )}
           {rows.map((r) => (
             <button
               key={r.id}
@@ -236,7 +242,7 @@ export default function Members() {
         {/* विवरण र सम्पादन */}
         <div>
           {!sel ? (
-            <p className="text-sm text-slate-500">{tx("सूचीबाट सदस्य छान्नुहोस्।", "Select a member from the list.")}</p>
+            <EmptyState compact title={tx("सूचीबाट सदस्य छान्नुहोस्।", "Select a member from the list.")} hint={tx("विवरण हेर्न, भूमिका/विभाग परिवर्तन गर्न, वा निष्क्रिय गर्न सदस्यमा क्लिक गर्नुहोस्।", "Click a member to view, change role or department, or deactivate.")} />
           ) : (
             <div className="card space-y-4">
               <div className="font-semibold">{tx("सदस्यको विवरण", "Member details")}</div>
