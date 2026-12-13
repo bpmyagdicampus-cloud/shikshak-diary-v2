@@ -82,7 +82,7 @@ export function ChangeEmailModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <ProfileModal title={tx("इमेल परिवर्तन", "Change email")} subtitle={profile?.email} onClose={onClose}
+    <ProfileModal title={tx("इमेल परिवर्तन", "Change email")} subtitle={profile?.email ?? undefined} onClose={onClose}
       footer={done ? <button className={PRIMARY} onClick={onClose}>{tx("ठिक छ", "OK")}</button> : <><button className={GHOST} onClick={onClose}>{tx("रद्द", "Cancel")}</button><button className={PRIMARY} disabled={busy} onClick={() => void save()}>{tx("इमेल बदल्नुहोस्", "Change email")}</button></>}>
       {done ? <p className="text-sm text-slate-700 dark:text-slate-200">{tx("नयाँ इमेलमा पुष्टि लिङ्क पठाइएको छ। लिङ्क थिचेपछि इमेल परिवर्तन हुन्छ।", "A confirmation link was sent to the new email. Your email changes after you open it.")}</p> : (
         <div className="space-y-3">

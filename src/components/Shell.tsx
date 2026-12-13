@@ -95,8 +95,6 @@ export default function Shell() {
 
   const campusLabel = (o: { name: string; name_en: string | null }) => pick(o.name, o.name_en);
   const today = todayIso();
-  const userName = profile?.full_name || profile?.email || "";
-  const initials = userName.split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase();
 
   const linkCls = ({ isActive }: { isActive: boolean }) =>
     `inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors ${isActive ? "bg-white/15 text-white" : "text-indigo-100 hover:bg-white/10 hover:text-white"}`;
