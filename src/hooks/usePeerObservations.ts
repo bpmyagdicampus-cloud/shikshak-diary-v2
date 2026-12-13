@@ -134,11 +134,11 @@ export async function loadPeerForm(id: string): Promise<PeerForm | null> {
   };
 }
 
-/** संस्थाका सक्रिय शिक्षक (अवलोकित व्यक्ति छान्न) */
+/** संस्थाका सक्रिय सदस्य (अवलोकित व्यक्ति छान्न). सुरक्षित RPC मार्फत; सामान्य शिक्षकले पनि देख्छन्। */
 export async function loadOrgTeachers(orgId: string): Promise<{ id: string; name: string }[]> {
-  const m = await supabase.from("memberships").select("user_id").eq("org_id", orgId).eq("is_active", true);
-  const ids = [...new Set(asRows<{ user_id: string }>(m.data).map((x) => x.user_id))];
-  if (!ids.length) return [];
-  const p = await supabase.from("profiles").select("id,full_name,email").in("id", ids);
-  return asRows<{ id: string; full_name: string; email: string }>(p.data).map((x) => ({ id: x.id, name: x.full_name || x.email })).sort((a, b) => a.name.localeCompare(b.name));
+  const res = await supabase.rpc("list_org_colleagues", { p_org: orgId });
+  if (res.error) return [];
+  return asRows<{ user_id: string; full_name: string; email: string }>(res.data)
+    .map((x) => ({ id: x.user_id, name: x.full_name || x.email }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
