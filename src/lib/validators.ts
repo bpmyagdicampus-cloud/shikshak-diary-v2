@@ -95,3 +95,19 @@ export const assessmentSchema = z.object({
   fullMarks: num(ERR.required).min(0.5, ERR.negative).max(1000, ERR.lhRange),
   date: z.string().min(1, ERR.required),
 });
+
+/* ---- शिक्षण बाहेकका क्रियाकलाप ---- */
+export const activitySchema = z.object({
+  categoryId: z.string().min(1, ERR.required),
+  date: z.string().min(1, ERR.required),
+  title: z.string().trim().min(1, ERR.required).max(200, ERR.tooLong),
+  quantity: num(ERR.required).min(0.01, ERR.negative).max(1000, ERR.lhRange),
+});
+
+/* ---- शिक्षणबाहेक गतिविधि ---- */
+export const activitySchema = z.object({
+  categoryId: z.string().min(1, ERR.required),
+  date: z.string().min(1, ERR.required),
+  title: z.string().trim().min(1, ERR.required).max(200, ERR.tooLong),
+  quantity: num(ERR.required).min(0, ERR.negative).max(9999, ERR.lhRange),
+});

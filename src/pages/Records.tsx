@@ -14,6 +14,7 @@ import AssessmentForm from "../components/records/AssessmentForm";
 import { kindLabel } from "../components/records/assessmentLabels";
 import InternalEvaluation from "../components/records/InternalEvaluation";
 import { useAssessmentTypes } from "../hooks/useAssessmentTypes";
+import ResearchActivities from "../components/research/ResearchActivities";
 
 /** Records: Student assessment & exams (अन्य tab पछि) */
 
@@ -21,7 +22,7 @@ type Tab = "assessment" | "internal" | "research" | "peer" | "notes" | "reminder
 
 const TABS: { key: Tab; ne: string; en: string; ready: boolean }[] = [
   { key: "assessment", ne: "विद्यार्थी मूल्याङ्कन", en: "Student assessment", ready: true },
-  { key: "research", ne: "अनुसन्धान र क्रियाकलाप", en: "Research & activities", ready: false },
+  { key: "research", ne: "अनुसन्धान र क्रियाकलाप", en: "Research & activities", ready: true },
   { key: "peer", ne: "सहकर्मी अवलोकन", en: "Peer observation", ready: false },
   { key: "notes", ne: "आजका नोट", en: "Today's notes", ready: false },
   { key: "reminders", ne: "रिमाइन्डर", en: "Reminders", ready: false },
@@ -118,7 +119,9 @@ export default function Records() {
       </div>
 
 
-      {tab !== "assessment" && (
+      {tab === "research" && <ResearchActivities />}
+
+      {tab !== "assessment" && tab !== "research" && (
         <div className="card py-12 text-center"><p className="card-title">{tx("यो भाग छिट्टै थपिनेछ", "This section will be added soon")}</p></div>
       )}
 
