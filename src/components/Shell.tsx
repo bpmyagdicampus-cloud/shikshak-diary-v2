@@ -22,7 +22,7 @@ interface Group { key: string; ne: string; en: string; icon: typeof Home; show: 
 export const titleCase = (s: string) => s.replace(/\b([a-z])/g, (m) => m.toUpperCase());
 
 export default function Shell() {
-  const { profile, can, orgOptions, activeOrgId, setActiveOrg } = useAuth();
+  const { can, orgOptions, activeOrgId, setActiveOrg } = useAuth();
   const { lang, setLang, tx, pick } = useT();
   const location = useLocation();
   const navigate = useNavigate();
