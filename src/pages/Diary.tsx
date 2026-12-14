@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useDraft } from "../hooks/useDraft";
+import DraftBanner from "../components/common/DraftBanner";
 import { toast } from "sonner";
 import { Plus, AlertTriangle, RefreshCw } from "lucide-react";
 import { useT } from "../lib/i18n";
@@ -51,6 +53,12 @@ export default function Diary() {
 
   const currentYm = ymOf(todayIso());
   const [draft, setDraft] = useState<DiaryDraft>(emptyDraft);
+  const newDraft = useDraft<DiaryDraft>("diary:new", emptyDraft());
+  const draftBase = useRef("");
+  const [banner, setBanner] = useState<number | null>(null);
+  useEffect(() => {
+    if (formOpen && editingId === null && JSON.stringify(draft) !== draftBase.current) newDraft.setValue(draft);
+  }, [draft, formOpen, editingId]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -163,7 +171,10 @@ export default function Diary() {
 
   const openNew = () => {
     setEditingId(null);
-    setDraft(emptyDraft());
+    const fresh = emptyDraft();
+    setDraft(fresh);
+    draftBase.current = JSON.stringify(fresh);
+    setBanner(newDraft.peek()?.t ?? null);
     setWholeClass(false);
     setErrorText(null);
     setFieldErr({});
@@ -216,6 +227,7 @@ export default function Diary() {
       return;
     }
     void logAudit({ action: editingId ? "update" : "create", entityType: "diary", entityId: editingId, summary: `Diary entry ${editingId ? "updated" : "created"} · LH ${d.lh}` });
+    if (!editingId) newDraft.clear();
     toast.success(editingId ? tx("डायरी अपडेट भयो", "Entry updated") : tx("डायरी सेभ भयो", "Entry saved"));
     closeForm();
   };
@@ -254,6 +266,12 @@ export default function Diary() {
           </button>
         )}
       </div>
+
+      {formOpen && banner !== null && editingId === null && (
+        <DraftBanner savedAt={banner}
+          onRestore={() => { const v = newDraft.restore(); setDraft(v); draftBase.current = JSON.stringify(v); setBanner(null); }}
+          onDiscard={() => { newDraft.discard(); const f = emptyDraft(); setDraft(f); draftBase.current = JSON.stringify(f); setBanner(null); }} />
+      )}
 
       {formOpen && (
         <DiaryEntryForm

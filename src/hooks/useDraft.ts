@@ -70,5 +70,8 @@ export function useDraft<T>(key: string, initial: T) {
     setHasDraft(false);
   };
 
-  return { value, setValue, hasDraft, savedAt: saved?.t ?? null, restore, discard, clear };
+  /** अहिलेको storage मा draft छ कि छैन (फारम खोल्दा जाँच्न) */
+  const peek = (): Stored<T> | null => readStored<T>(storageKey);
+
+  return { value, setValue, hasDraft, savedAt: saved?.t ?? null, restore, discard, clear, peek };
 }

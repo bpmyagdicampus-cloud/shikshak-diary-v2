@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Plus } from "lucide-react";
 import { supabase } from "../lib/supabase";
@@ -22,6 +22,8 @@ import type { PlanAction, PlanRow } from "../components/plans/planTypes";
 import { unitSchema, lessonSchema, fieldErrors } from "../lib/validators";
 import { logAudit, type AuditEvent } from "../lib/audit";
 import { cleanSteps } from "../lib/planSteps";
+import { useDraft } from "../hooks/useDraft";
+import DraftBanner from "../components/common/DraftBanner";
 import { todayIso } from "../lib/calendarDays";
 import BlendedTab from "../components/plans/BlendedTab";
 import AcademicCalendarTable from "../components/plans/AcademicCalendarTable";
@@ -60,6 +62,24 @@ export default function Plans() {
   const [pending, setPending] = useState<PendingUnit[]>([]);
   const [unitModal, setUnitModal] = useState<{ id: string | null; draft: UnitDraft; startInEdit: boolean } | null>(null);
   const [lessonModal, setLessonModal] = useState<{ id: string | null; draft: LessonDraft; startInEdit: boolean } | null>(null);
+  const unitStore = useDraft<UnitDraft>("plan:unit:new", emptyUnit(1));
+  const lessonStore = useDraft<LessonDraft>("plan:lesson:new", emptyLesson());
+  const unitBase = useRef("");
+  const lessonBase = useRef("");
+  const [unitBanner, setUnitBanner] = useState<number | null>(null);
+  const [lessonBanner, setLessonBanner] = useState<number | null>(null);
+  useEffect(() => {
+    if (!unitModal) { unitBase.current = ""; return; }
+    if (unitModal.id) return;
+    if (unitBase.current === "") { unitBase.current = JSON.stringify(unitModal.draft); setUnitBanner(unitStore.peek()?.t ?? null); return; }
+    if (JSON.stringify(unitModal.draft) !== unitBase.current) unitStore.setValue(unitModal.draft);
+  }, [unitModal]);
+  useEffect(() => {
+    if (!lessonModal) { lessonBase.current = ""; return; }
+    if (lessonModal.id) return;
+    if (lessonBase.current === "") { lessonBase.current = JSON.stringify(lessonModal.draft); setLessonBanner(lessonStore.peek()?.t ?? null); return; }
+    if (JSON.stringify(lessonModal.draft) !== lessonBase.current) lessonStore.setValue(lessonModal.draft);
+  }, [lessonModal]);
   const [busy, setBusy] = useState(false);
   const [annualOpen, setAnnualOpen] = useState(false);
   const sign = usePlanSignatories(csId || null);
@@ -163,6 +183,7 @@ export default function Plans() {
     if (err) { toast.error(errText(err)); return false; }
     toast.success(tx("सेभ भयो", "Saved"));
     void logAudit({ action: unitModal.id ? "update" : "create", entityType: "course_unit", entityId: unitModal.id, summary: `Unit ${unitModal.draft.unitNo} ${unitModal.id ? "updated" : "created"}` });
+    if (!unitModal.id) unitStore.clear();
     setUnitModal(null);
     return true;
   };
@@ -177,6 +198,7 @@ export default function Plans() {
     if (err) { toast.error(errText(err)); return false; }
     toast.success(tx("सेभ भयो", "Saved"));
     void logAudit({ action: lessonModal.id ? "update" : "create", entityType: "lesson_plan", entityId: lessonModal.id, summary: `Lesson plan ${lessonModal.id ? "updated" : "created"}` });
+    if (!lessonModal.id) lessonStore.clear();
     setLessonModal(null);
     return true;
   };
@@ -373,7 +395,14 @@ export default function Plans() {
           title={unitModalRec ? `${tx("एकाइ", "Unit")} ${unitModal.draft.unitNo}: ${unitModal.draft.title}` : tx("नयाँ एकाइ", "New unit")}
           onClose={() => setUnitModal(null)}
           viewContent={unitModalRec ? <UnitView d={unitModal.draft} status={unitModalRec.status} datePref={datePref} /> : <div />}
-          editContent={<UnitFormFields d={unitModal.draft} set={(nd) => setUnitModal({ ...unitModal, draft: nd })} errors={unitErr} />}
+          editContent={
+            <div className="space-y-4">
+              {unitBanner !== null && !unitModal.id && (
+                <DraftBanner savedAt={unitBanner} onRestore={() => { setUnitModal({ ...unitModal, draft: unitStore.restore() }); setUnitBanner(null); }} onDiscard={() => { unitStore.discard(); setUnitModal({ ...unitModal, draft: emptyUnit(unitModal.draft.unitNo) }); setUnitBanner(null); }} />
+              )}
+              <UnitFormFields d={unitModal.draft} set={(nd) => setUnitModal({ ...unitModal, draft: nd })} errors={unitErr} />
+            </div>
+          }
           canEdit={!unitModalRec || unitModalRec.status === "draft"}
           canDelete={!!unitModalRec && unitModalRec.status === "draft"}
           onDelete={() => { if (unitModalRec) { setUnitModal(null); void run(() => plan.remove("course_units", unitModalRec.id), tx("मेटियो", "Deleted"), { action: "delete", entityType: "course_unit", entityId: unitModalRec.id, summary: "Unit deleted" }); } }}
@@ -392,7 +421,14 @@ export default function Plans() {
           title={lessonModalRec ? lessonModal.draft.title : tx("नयाँ पाठ योजना", "New lesson plan")}
           onClose={() => setLessonModal(null)}
           viewContent={lessonModalRec ? <LessonView d={lessonModal.draft} status={lessonModalRec.status} steps={lessonModal.draft.steps.split("\n").map((x) => x.trim()).filter(Boolean)} datePref={datePref} /> : <div />}
-          editContent={<LessonFormFields d={lessonModal.draft} set={(nd) => setLessonModal({ ...lessonModal, draft: nd })} units={plan.units} errors={lessonErr} />}
+          editContent={
+            <div className="space-y-4">
+              {lessonBanner !== null && !lessonModal.id && (
+                <DraftBanner savedAt={lessonBanner} onRestore={() => { setLessonModal({ ...lessonModal, draft: lessonStore.restore() }); setLessonBanner(null); }} onDiscard={() => { lessonStore.discard(); setLessonModal({ ...lessonModal, draft: emptyLesson() }); setLessonBanner(null); }} />
+              )}
+              <LessonFormFields d={lessonModal.draft} set={(nd) => setLessonModal({ ...lessonModal, draft: nd })} units={plan.units} errors={lessonErr} />
+            </div>
+          }
           canEdit={!lessonModalRec || lessonModalRec.status === "draft"}
           canDelete={!!lessonModalRec && lessonModalRec.status === "draft"}
           onDelete={() => { if (lessonModalRec) { setLessonModal(null); void run(() => plan.remove("lesson_plans", lessonModalRec.id), tx("मेटियो", "Deleted"), { action: "delete", entityType: "lesson_plan", entityId: lessonModalRec.id, summary: "Lesson plan deleted" }); } }}
