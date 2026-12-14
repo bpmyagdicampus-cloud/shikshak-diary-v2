@@ -53,12 +53,6 @@ export default function Diary() {
 
   const currentYm = ymOf(todayIso());
   const [draft, setDraft] = useState<DiaryDraft>(emptyDraft);
-  const newDraft = useDraft<DiaryDraft>("diary:new", emptyDraft());
-  const draftBase = useRef("");
-  const [banner, setBanner] = useState<number | null>(null);
-  useEffect(() => {
-    if (formOpen && editingId === null && JSON.stringify(draft) !== draftBase.current) newDraft.setValue(draft);
-  }, [draft, formOpen, editingId]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -73,6 +67,12 @@ export default function Diary() {
   const [roster, setRoster] = useState<DiaryRosterStudent[]>([]);
   const [rosterLoading, setRosterLoading] = useState(false);
   const [wholeClass, setWholeClass] = useState(false);
+  const newDraft = useDraft<DiaryDraft>("diary:new", emptyDraft());
+  const draftBase = useRef("");
+  const [banner, setBanner] = useState<number | null>(null);
+  useEffect(() => {
+    if (formOpen && editingId === null && JSON.stringify(draft) !== draftBase.current) newDraft.setValue(draft);
+  }, [draft, formOpen, editingId]);
 
   const csById = useMemo(() => new Map(diary.classSubjects.map((c) => [c.id, c])), [diary.classSubjects]);
 
