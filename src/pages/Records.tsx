@@ -39,7 +39,7 @@ export default function Records() {
   const mine = useMyClassSubjectsForPlan();
   const [params] = useSearchParams();
   const initialTab = params.get("tab");
-  const [tab, setTab] = useState<Tab>((initialTab as Tab) || "assessment");
+  const [tab] = useState<Tab>((initialTab as Tab) || "assessment");
   const [csFilter, setCsFilter] = useState("");
   const list = useAssessments(csFilter);
   const typeList = useAssessmentTypes();
@@ -105,7 +105,7 @@ export default function Records() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <h1 className="page-title">{tx("रेकर्ड", "Records")}</h1>
+          <h1 className="page-title">{(() => { const t = TABS.find((x) => x.key === tab); return t ? tx(t.ne, t.en) : tx("रेकर्ड", "Records"); })()}</h1>
           <p className="helper mt-1">{tx("विद्यार्थी मूल्याङ्कन, परीक्षा र अन्य अभिलेख।", "Student assessment, exams and other records.")}</p>
         </div>
         {tab === "assessment" && (
@@ -113,14 +113,6 @@ export default function Records() {
         )}
       </div>
 
-      <div className="flex gap-1 overflow-x-auto no-scrollbar border-b border-slate-200" role="tablist">
-        {TABS.map((t) => (
-          <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}
-            className={`whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium ${tab === t.key ? "border-brand text-brand" : "border-transparent text-slate-500 hover:text-slate-700"}`}>
-            {tx(t.ne, t.en)}{!t.ready && <span className="ml-1.5 helper">({tx("छिट्टै", "soon")})</span>}
-          </button>
-        ))}
-      </div>
 
 
       {tab === "research" && <ResearchActivities />}

@@ -25,13 +25,6 @@ export default function PlanFilters(p: Props) {
   const { tx } = useT();
   const [open, setOpen] = useState(false);
 
-  const tabs: { key: PlanTab; label: string; show: boolean }[] = [
-    { key: "units", label: tx("एकाइ योजना", "Unit plans"), show: true },
-    { key: "lessons", label: tx("दैनिक पाठ योजना", "Daily lesson plans"), show: true },
-    { key: "blended", label: tx("ब्लेन्डेड योजना", "Blended lesson plans"), show: true },
-    { key: "approve", label: tx(`स्वीकृति (${p.pendingCount})`, `Approvals (${p.pendingCount})`), show: p.canApprove },
-  ];
-
   const controls = (
     <>
       <select className={SEL} value={p.csId} onChange={(e) => p.onCs(e.target.value)} aria-label={tx("कक्षा-विषय", "Class-subject")}>
@@ -54,22 +47,6 @@ export default function PlanFilters(p: Props) {
 
   return (
     <div className="space-y-3">
-      {/* Tabs (desktop र mobile दुवै) */}
-      <div className="flex gap-1 overflow-x-auto no-scrollbar border-b border-slate-200" role="tablist">
-        {tabs.filter((t) => t.show).map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            role="tab"
-            aria-selected={p.tab === t.key}
-            onClick={() => p.onTab(t.key)}
-            className={`whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition-colors ${p.tab === t.key ? "border-brand text-brand" : "border-transparent text-slate-500 hover:text-slate-700"}`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
       {p.tab !== "approve" && p.tab !== "blended" && (
         <div className="card p-3 sm:p-4">
           <div className="flex items-center gap-3 md:hidden">

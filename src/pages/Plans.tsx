@@ -22,6 +22,7 @@ import type { PlanAction, PlanRow } from "../components/plans/planTypes";
 import { unitSchema, lessonSchema, fieldErrors } from "../lib/validators";
 import { logAudit, type AuditEvent } from "../lib/audit";
 import { cleanSteps } from "../lib/planSteps";
+import { useSearchParams } from "react-router-dom";
 import { useDraft } from "../hooks/useDraft";
 import DraftBanner from "../components/common/DraftBanner";
 import { todayIso } from "../lib/calendarDays";
@@ -53,7 +54,9 @@ export default function Plans() {
   const mine = useMyClassSubjectsForPlan();
   const cal = useCalendarSummary();
 
-  const [tab, setTab] = useState<PlanTab>("units");
+  const [params] = useSearchParams();
+  const initialTab = params.get("tab");
+  const [tab, setTab] = useState<PlanTab>(initialTab === "lessons" || initialTab === "blended" || initialTab === "approve" ? initialTab : "units");
   const [csId, setCsId] = useState("");
   const [search, setSearch] = useState("");
   const plan = usePlanning(csId || null);

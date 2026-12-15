@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { NavLink, useLocation, useNavigate, useOutlet } from "react-router-dom";
 import {
   Home, NotebookPen, CalendarRange, Users, GraduationCap, ClipboardList, BarChart3, ShieldCheck,
   Settings, Building2, School, BookMarked, CalendarDays, Layers, Menu, X, Search,
-  ChevronDown, Sun, Moon, Bell,
+  ChevronDown, Sun, Moon, Bell, FileText, StickyNote, Eye, CheckSquare, Activity,
 } from "lucide-react";
 import { useAuth } from "../lib/auth";
 import { useT } from "../lib/i18n";
@@ -13,52 +13,81 @@ import { todayIso } from "../lib/calendarDays";
 import { applyAppearance, readFont, readTheme, type FontSize, type Theme } from "../lib/theme";
 import ProfileMenu from "./profile/ProfileMenu";
 
-/** v3 Shell: गाढा इन्डिगो माथिको मेनु, Title Case अंग्रेजी लेबल, सेटिङ प्यानल (थिम, फन्ट, भाषा), र मोबाइलमा drawer */
+/**
+ * v3 Shell:
+ * - माथिको मेनु; हरेक मेनुका सबमेनु तल "झुण्डिने" (dropdown) रूपमा, तेर्सो पङ्क्तिमा होइन।
+ * - Tab कार्यक्षेत्र: खोलिएका पृष्ठ tab मा रहन्छन्; अर्को मेनुमा गएर फर्कँदा पृष्ठ ठ्याक्कै पहिलेकै अवस्थामा।
+ *   (फारम, खुला मोडल, स्क्रोल सबै जस्ताको तस्तै; Save गरेपछि मात्र database मा जान्छ।)
+ */
 
-interface Item { to: string; ne: string; en: string; icon: typeof Home; show: boolean }
-interface Group { key: string; ne: string; en: string; icon: typeof Home; show: boolean; children: Item[] }
+type IconType = typeof Home;
+interface Leaf { to: string; ne: string; en: string; icon: IconType; show: boolean }
+interface MenuItem { key: string; ne: string; en: string; icon: IconType; show: boolean; to?: string; children?: Leaf[] }
 
 /** English मेनु: प्रत्येक शब्दको पहिलो अक्षर ठूलो (Title Case) */
 export const titleCase = (s: string) => s.replace(/\b([a-z])/g, (m) => m.toUpperCase());
+
+const MAX_TABS = 8;
+const pathOf = (to: string) => to.split("?")[0];
 
 export default function Shell() {
   const { can, orgOptions, activeOrgId, setActiveOrg } = useAuth();
   const { lang, setLang, tx, pick } = useT();
   const location = useLocation();
   const navigate = useNavigate();
+  const outlet = useOutlet();
+
   const [theme, setTheme] = useState<Theme>(readTheme);
   const [font, setFont] = useState<FontSize>(readFont);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [openGroup, setOpenGroup] = useState<string | null>(null);
+  const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const barRef = useRef<HTMLElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
 
   useEffect(() => { applyAppearance(theme, font); }, [theme, font]);
 
   useEffect(() => {
     const close = (e: MouseEvent) => {
-      if (barRef.current && !barRef.current.contains(e.target as Node)) { setOpenGroup(null); setSettingsOpen(false); }
+      if (headerRef.current && !headerRef.current.contains(e.target as Node)) { setOpenMenu(null); setSettingsOpen(false); }
     };
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, []);
 
-  useEffect(() => { setDrawerOpen(false); setOpenGroup(null); }, [location.pathname]);
+  const canApprove = can.campusAdmin || can.deptHead;
 
-  const main: Item[] = [
-    { to: "/", ne: "गृहपृष्ठ", en: "Home", icon: Home, show: true },
-    { to: "/diary", ne: "दैनिक डायरी", en: "Daily diary", icon: NotebookPen, show: can.teacher },
-    { to: "/plans", ne: "शिक्षण योजना", en: "Teaching plans", icon: CalendarRange, show: can.teacher || can.deptHead || can.campusAdmin },
-    { to: "/students", ne: "विद्यार्थी", en: "Students", icon: Users, show: can.campusAdmin || can.deptHead },
-    { to: "/records", ne: "रेकर्ड", en: "Records", icon: ClipboardList, show: can.teacher || can.deptHead || can.campusAdmin },
-    { to: "/reports", ne: "प्रतिवेदन", en: "Reports", icon: BarChart3, show: can.campusAdmin || can.deptHead || can.superAdmin },
-    { to: "/audit", ne: "गतिविधि अभिलेख", en: "Audit logs", icon: ShieldCheck, show: can.campusAdmin || can.deptHead },
-    { to: "/calendar", ne: "वार्षिक भित्तेपात्रो", en: "Annual calendar", icon: CalendarDays, show: true },
-    { to: "/superadmins", ne: "सुपर एडमिन", en: "Super admins", icon: GraduationCap, show: can.superAdmin },
-  ];
-
-  const groups: Group[] = [
+  const menus: MenuItem[] = [
+    { key: "home", ne: "गृहपृष्ठ", en: "Home", icon: Home, show: true, to: "/" },
+    { key: "diary", ne: "दैनिक डायरी", en: "Daily diary", icon: NotebookPen, show: can.teacher, to: "/diary" },
+    {
+      key: "plans", ne: "शिक्षण योजना", en: "Teaching plans", icon: CalendarRange, show: can.teacher || can.deptHead || can.campusAdmin,
+      children: [
+        { to: "/plans?tab=units", ne: "वार्षिक / एकाइ योजना", en: "Annual / unit plan", icon: FileText, show: true },
+        { to: "/plans?tab=lessons", ne: "दैनिक पाठ योजना", en: "Daily lesson plans", icon: NotebookPen, show: true },
+        { to: "/plans?tab=blended", ne: "ब्लेन्डेड पाठ योजना", en: "Blended lesson plans", icon: Layers, show: true },
+        { to: "/plans?tab=approve", ne: "स्वीकृति", en: "Approvals", icon: CheckSquare, show: canApprove },
+      ],
+    },
+    { key: "students", ne: "विद्यार्थी", en: "Students", icon: Users, show: can.campusAdmin || can.deptHead, to: "/students" },
+    {
+      key: "records", ne: "रेकर्ड", en: "Records", icon: ClipboardList, show: can.teacher || can.deptHead || can.campusAdmin,
+      children: [
+        { to: "/records?tab=assessment", ne: "विद्यार्थी मूल्याङ्कन", en: "Student assessment", icon: ClipboardList, show: true },
+        { to: "/records?tab=research", ne: "अनुसन्धान र क्रियाकलाप", en: "Research & activities", icon: Activity, show: true },
+        { to: "/records?tab=peer", ne: "सहकर्मी अवलोकन", en: "Peer observation", icon: Eye, show: true },
+        { to: "/records?tab=notes", ne: "नोट र रिमाइन्डर", en: "Notes & reminders", icon: StickyNote, show: true },
+      ],
+    },
+    {
+      key: "reports", ne: "प्रतिवेदन", en: "Reports", icon: BarChart3, show: can.campusAdmin || can.deptHead || can.superAdmin,
+      children: [
+        { to: "/reports", ne: "कार्यसम्पादन प्रतिवेदन", en: "Performance report", icon: BarChart3, show: can.campusAdmin || can.deptHead || can.superAdmin },
+        { to: "/audit", ne: "गतिविधि अभिलेख", en: "Audit logs", icon: ShieldCheck, show: canApprove },
+      ],
+    },
+    { key: "calendar", ne: "वार्षिक भित्तेपात्रो", en: "Annual calendar", icon: CalendarDays, show: true, to: "/calendar" },
     {
       key: "setup", ne: "सेटअप", en: "Setup", icon: Settings, show: can.campusAdmin || can.superAdmin,
       children: [
@@ -73,42 +102,81 @@ export default function Shell() {
       ],
     },
     {
-      key: "department", ne: "विभाग व्यवस्थापन", en: "Department management", icon: Layers,
-      show: can.campusAdmin || can.deptHead || can.teacher,
+      key: "department", ne: "विभाग व्यवस्थापन", en: "Department management", icon: Layers, show: can.campusAdmin || can.deptHead || can.teacher,
       children: [
-        { to: "/department/academic-calendar", ne: "शैक्षिक कार्यतालिका", en: "Academic calendar", icon: CalendarDays, show: can.campusAdmin || can.deptHead || can.teacher },
+        { to: "/department/academic-calendar", ne: "शैक्षिक कार्यतालिका", en: "Academic calendar", icon: CalendarDays, show: true },
       ],
     },
+    { key: "superadmins", ne: "सुपर एडमिन", en: "Super admins", icon: GraduationCap, show: can.superAdmin, to: "/superadmins" },
   ];
 
-  const visibleMain = main.filter((i) => i.show);
-  const visibleGroups = groups.filter((g) => g.show && g.children.some((c) => c.show));
+  const visible = menus.filter((m) => m.show && (m.to || (m.children ?? []).some((c) => c.show)));
   const label = (i: { ne: string; en: string }) => (lang === "ne" ? i.ne : titleCase(i.en));
+  const allLeaves: Leaf[] = visible.flatMap((m) => (m.to ? [{ to: m.to, ne: m.ne, en: m.en, icon: m.icon, show: true }] : (m.children ?? []).filter((c) => c.show)));
+
+  const titleFor = (key: string): string => {
+    const exact = allLeaves.find((l) => l.to === key) ?? allLeaves.find((l) => pathOf(l.to) === pathOf(key));
+    return exact ? label(exact) : key;
+  };
+
+  const currentKey = location.pathname + location.search;
+  const isLeafActive = (to: string) => (to.includes("?") ? currentKey === to : location.pathname === to);
+
+  /* ---- Tab कार्यक्षेत्र: पृष्ठ mount रहिरहन्छ (hidden), त्यसैले अवस्था हराउँदैन ---- */
+  const cache = useRef(new Map<string, ReactNode>());
+  const [order, setOrder] = useState<string[]>(["/"]);
+  if (!cache.current.has(currentKey)) cache.current.set(currentKey, outlet);
+  const tabs = order.includes(currentKey) ? order : [...order, currentKey];
+
+  useEffect(() => {
+    setOrder((o) => {
+      let next = o.includes(currentKey) ? o : [...o, currentKey];
+      while (next.length > MAX_TABS) {
+        const drop = next.find((k) => k !== currentKey && k !== "/");
+        if (!drop) break;
+        cache.current.delete(drop);
+        next = next.filter((k) => k !== drop);
+      }
+      return next;
+    });
+    setDrawerOpen(false);
+    setOpenMenu(null);
+  }, [currentKey]);
+
+  // क्याम्पस बदलिँदा पुराना tab (अर्को क्याम्पसको डाटा) हटाउने
+  const firstOrg = useRef(activeOrgId);
+  useEffect(() => {
+    if (firstOrg.current === activeOrgId) return;
+    firstOrg.current = activeOrgId;
+    cache.current.forEach((_, k) => { if (k !== currentKey) cache.current.delete(k); });
+    setOrder([currentKey]);
+  }, [activeOrgId, currentKey]);
+
+  const closeTab = (key: string) => {
+    if (key === "/") return;
+    const idx = tabs.indexOf(key);
+    const next = tabs.filter((k) => k !== key);
+    cache.current.delete(key);
+    setOrder(next);
+    if (key === currentKey) navigate(next[Math.max(0, idx - 1)] ?? "/");
+  };
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return [];
-    const all = [...visibleMain, ...visibleGroups.flatMap((g) => g.children.filter((c) => c.show))];
-    return all.filter((i) => i.en.toLowerCase().includes(q) || i.ne.includes(q)).slice(0, 6);
-  }, [query, visibleMain, visibleGroups]);
+    return allLeaves.filter((i) => i.en.toLowerCase().includes(q) || i.ne.includes(q)).slice(0, 6);
+  }, [query, allLeaves]);
 
   const campusLabel = (o: { name: string; name_en: string | null }) => pick(o.name, o.name_en);
   const today = todayIso();
 
-  const linkCls = ({ isActive }: { isActive: boolean }) =>
-    `inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors ${isActive ? "bg-white/15 text-white" : "text-indigo-100 hover:bg-white/10 hover:text-white"}`;
-
-  const NavItem = ({ it }: { it: Item }) => (
-    <NavLink to={it.to} end className={linkCls} onMouseEnter={() => prefetchRoute(it.to)} onFocus={() => prefetchRoute(it.to)}>
-      <it.icon className="h-4 w-4" aria-hidden="true" />
-      {label(it)}
-    </NavLink>
-  );
+  const topCls = (active: boolean) =>
+    `inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors ${active ? "bg-white/15 text-white" : "text-indigo-100 hover:bg-white/10 hover:text-white"}`;
+  const menuActive = (m: MenuItem) => (m.to ? isLeafActive(m.to) : (m.children ?? []).some((c) => pathOf(c.to) === location.pathname));
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      {/* ऊपरको पट्टी */}
-      <header ref={barRef} className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 print:hidden">
+      <header ref={headerRef} className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 print:hidden">
         <div className="flex h-16 items-center gap-3 px-4 sm:px-6">
           <button type="button" className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 lg:hidden dark:text-slate-300 dark:hover:bg-slate-800" onClick={() => setDrawerOpen(true)} aria-label={tx("मेनु खोल्नुहोस्", "Open menu")}>
             <Menu className="h-5 w-5" aria-hidden="true" />
@@ -118,8 +186,7 @@ export default function Shell() {
             <span className="hidden truncate text-base font-semibold sm:block">Shikshak Diary</span>
           </div>
           {orgOptions.length > 0 && (
-            <select aria-label={tx("क्याम्पस", "Campus")} className="h-9 max-w-[14rem] truncate rounded-lg border border-slate-200 bg-white px-2 text-sm dark:border-slate-700 dark:bg-slate-800"
-              value={activeOrgId} onChange={(e) => setActiveOrg(e.target.value)}>
+            <select aria-label={tx("क्याम्पस", "Campus")} className="h-9 max-w-[14rem] truncate rounded-lg border border-slate-200 bg-white px-2 text-sm dark:border-slate-700 dark:bg-slate-800" value={activeOrgId} onChange={(e) => setActiveOrg(e.target.value)}>
               {orgOptions.map((o) => <option key={o.id} value={o.id}>{campusLabel(o)}</option>)}
             </select>
           )}
@@ -140,7 +207,6 @@ export default function Shell() {
           <button type="button" className="relative inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800" aria-label={tx("सूचना", "Notifications")}>
             <Bell className="h-5 w-5" aria-hidden="true" />
           </button>
-          {/* सेटिङ */}
           <div className="relative">
             <button type="button" className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800" aria-expanded={settingsOpen} aria-label={tx("सेटिङ", "Settings")} onClick={() => setSettingsOpen((v) => !v)}>
               <Settings className="h-5 w-5" aria-hidden="true" />
@@ -162,34 +228,54 @@ export default function Shell() {
           <ProfileMenu />
         </div>
 
-        {/* माथिको मेनु (desktop) */}
+        {/* माथिको मेनु: सबमेनु तल झुण्डिन्छ */}
         <nav aria-label={tx("मुख्य मेनु", "Main menu")} className="hidden bg-indigo-700 lg:block dark:bg-indigo-900">
           <div className="flex flex-wrap items-center gap-1 px-4 py-1 sm:px-6">
-            {visibleMain.map((it) => <NavItem key={it.to} it={it} />)}
-            {visibleGroups.map((g) => (
-              <div key={g.key} className="relative">
-                <button type="button" aria-expanded={openGroup === g.key} onClick={() => setOpenGroup(openGroup === g.key ? null : g.key)}
-                  onMouseEnter={() => setOpenGroup(g.key)}
-                  className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm font-medium text-indigo-100 hover:bg-white/10 hover:text-white">
-                  <g.icon className="h-4 w-4" aria-hidden="true" />{label(g)}<ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-                {openGroup === g.key && (
-                  <div className="absolute left-0 top-11 z-50 w-72 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900" onMouseLeave={() => setOpenGroup(null)}>
-                    {g.children.filter((c) => c.show).map((c) => (
-                      <NavLink key={c.to} to={c.to} end onMouseEnter={() => prefetchRoute(c.to)} onClick={() => setOpenGroup(null)}
-                        className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm ${isActive ? "bg-indigo-50 font-semibold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-200" : "text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"}`}>
-                        <c.icon className="h-4 w-4 text-indigo-600" aria-hidden="true" />{label(c)}
-                      </NavLink>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
+            {visible.map((m) =>
+              m.to ? (
+                <NavLink key={m.key} to={m.to} end className={() => topCls(isLeafActive(m.to as string))} onMouseEnter={() => prefetchRoute(pathOf(m.to as string))}>
+                  <m.icon className="h-4 w-4" aria-hidden="true" />{label(m)}
+                </NavLink>
+              ) : (
+                <div key={m.key} className="relative" onMouseEnter={() => setOpenMenu(m.key)} onMouseLeave={() => setOpenMenu((v) => (v === m.key ? null : v))}>
+                  <button type="button" aria-haspopup="menu" aria-expanded={openMenu === m.key} onClick={() => setOpenMenu(openMenu === m.key ? null : m.key)} className={topCls(menuActive(m) || openMenu === m.key)}>
+                    <m.icon className="h-4 w-4" aria-hidden="true" />{label(m)}<ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                  {openMenu === m.key && (
+                    <div role="menu" className="absolute left-0 top-full z-50 w-72 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                      {(m.children ?? []).filter((c) => c.show).map((c) => (
+                        <NavLink key={c.to} to={c.to} role="menuitem" onMouseEnter={() => prefetchRoute(pathOf(c.to))} onClick={() => setOpenMenu(null)}
+                          className={() => `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm ${isLeafActive(c.to) ? "bg-indigo-50 font-semibold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-200" : "text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"}`}>
+                          <c.icon className="h-4 w-4 text-indigo-600" aria-hidden="true" />{label(c)}
+                        </NavLink>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+            )}
           </div>
         </nav>
+
+        {/* खुला पृष्ठका Tab */}
+        <div className="flex items-end gap-1 overflow-x-auto border-t border-slate-200 bg-slate-100 px-3 pt-1.5 no-scrollbar dark:border-slate-800 dark:bg-slate-900" role="tablist" aria-label={tx("खुला पृष्ठ", "Open pages")}>
+          {tabs.map((k) => {
+            const active = k === currentKey;
+            return (
+              <div key={k} className={`group flex shrink-0 items-center gap-1 rounded-t-lg border border-b-0 px-3 py-1.5 text-sm ${active ? "border-slate-200 bg-white font-semibold text-indigo-700 dark:border-slate-700 dark:bg-slate-950 dark:text-indigo-200" : "border-transparent text-slate-600 hover:bg-white/70 dark:text-slate-300 dark:hover:bg-slate-800"}`}>
+                <button type="button" role="tab" aria-selected={active} onClick={() => navigate(k)} className="max-w-[12rem] truncate">{titleFor(k)}</button>
+                {k !== "/" && (
+                  <button type="button" onClick={() => closeTab(k)} aria-label={tx("Tab बन्द गर्नुहोस्", "Close tab")} className="inline-flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-700">
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </header>
 
-      {/* मोबाइल drawer */}
+      {/* मोबाइल drawer: रुख जस्तो (collapsible) मेनु */}
       {drawerOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <button type="button" className="absolute inset-0 bg-slate-900/40" aria-label={tx("बन्द गर्नुहोस्", "Close")} onClick={() => setDrawerOpen(false)} />
@@ -199,24 +285,36 @@ export default function Shell() {
               <button type="button" className="inline-flex h-10 w-10 items-center justify-center rounded-lg hover:bg-white/10" onClick={() => setDrawerOpen(false)} aria-label={tx("बन्द गर्नुहोस्", "Close")}><X className="h-5 w-5" aria-hidden="true" /></button>
             </div>
             <nav className="flex-1 overflow-y-auto px-2 pb-6">
-              {visibleMain.map((it) => (
-                <NavLink key={it.to} to={it.to} end className={linkCls} onClick={() => setDrawerOpen(false)}><it.icon className="h-4 w-4" aria-hidden="true" />{label(it)}</NavLink>
-              ))}
-              {visibleGroups.map((g) => (
-                <div key={g.key} className="mt-3">
-                  <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-indigo-200">{label(g)}</p>
-                  {g.children.filter((c) => c.show).map((c) => (
-                    <NavLink key={c.to} to={c.to} end className={linkCls} onClick={() => setDrawerOpen(false)}><c.icon className="h-4 w-4" aria-hidden="true" />{label(c)}</NavLink>
-                  ))}
-                </div>
-              ))}
+              {visible.map((m) =>
+                m.to ? (
+                  <NavLink key={m.key} to={m.to} end className={() => topCls(isLeafActive(m.to as string))} onClick={() => setDrawerOpen(false)}><m.icon className="h-4 w-4" aria-hidden="true" />{label(m)}</NavLink>
+                ) : (
+                  <div key={m.key}>
+                    <button type="button" aria-expanded={expanded === m.key} onClick={() => setExpanded(expanded === m.key ? null : m.key)} className={`${topCls(false)} w-full justify-between`}>
+                      <span className="inline-flex items-center gap-2"><m.icon className="h-4 w-4" aria-hidden="true" />{label(m)}</span>
+                      <ChevronDown className={`h-4 w-4 transition-transform ${expanded === m.key ? "rotate-180" : ""}`} aria-hidden="true" />
+                    </button>
+                    {expanded === m.key && (
+                      <div className="ml-4 border-l border-white/20 pl-2">
+                        {(m.children ?? []).filter((c) => c.show).map((c) => (
+                          <NavLink key={c.to} to={c.to} className={() => topCls(isLeafActive(c.to))} onClick={() => setDrawerOpen(false)}><c.icon className="h-4 w-4" aria-hidden="true" />{label(c)}</NavLink>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
+              )}
             </nav>
           </aside>
         </div>
       )}
 
       <main className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-        <Outlet />
+        {tabs.map((k) => (
+          <div key={k} hidden={k !== currentKey}>
+            {cache.current.get(k)}
+          </div>
+        ))}
       </main>
     </div>
   );
@@ -231,7 +329,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Seg({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: { v: string; l: string; icon?: typeof Sun }[] }) {
+function Seg({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: { v: string; l: string; icon?: IconType }[] }) {
   return (
     <div className="grid grid-flow-col auto-cols-fr gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800" role="radiogroup">
       {options.map((o) => (
