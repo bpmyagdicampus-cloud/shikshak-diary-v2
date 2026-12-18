@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { usePersistedModal } from "../hooks/usePersistedModal";
 import { toast } from "sonner";
 import { AlertTriangle, RefreshCw, Download, Upload, FileSpreadsheet, UserPlus } from "lucide-react";
 import { useT } from "../lib/i18n";
@@ -20,6 +21,8 @@ import { logAudit } from "../lib/audit";
 
 /** विद्यार्थी पृष्ठ (container): डाटा logic → useStudents; प्रस्तुति → components/students */
 
+const isAddMode = (f: { mode: string }) => f.mode === "add";
+
 export default function Students() {
   const { tx } = useT();
   const { can } = useAuth();
@@ -28,6 +31,7 @@ export default function Students() {
 
   const [filter, setFilter] = useState<StudentFilterState>(EMPTY_FILTER);
   const [form, setForm] = useState<{ mode: "add" | "edit"; id: string | null; draft: StudentDraft } | null>(null);
+  usePersistedModal("students:form", form, setForm, isAddMode);
   const [viewRow, setViewRow] = useState<StudentRow | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [checked, setChecked] = useState<ImportChecked[] | null>(null);

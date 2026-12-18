@@ -1,4 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { FormSlotContext } from "../../lib/formSlot";
 import { useT } from "../../lib/i18n";
 import { downloadExcel, downloadWord, printOrPdf, type ExportTable } from "../../lib/exporters";
 
@@ -31,10 +33,17 @@ export default function RecordModal({
   const { tx } = useT();
   const [mode, setMode] = useState<"view" | "edit">("view");
   const [busy, setBusy] = useState(false);
+  const slot = useContext(FormSlotContext);
+  const panelRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     if (open) setMode(startInEdit ? "edit" : "view");
   }, [open, startInEdit]);
+
+  // खुल्दा पृष्ठको माथि (फारम स्लट) मा देखिने गरी स्क्रोल
+  useEffect(() => {
+    if (open) panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [open]);
 
   if (!open) return null;
 
@@ -54,9 +63,9 @@ export default function RecordModal({
   const btn = "rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50";
   const primary = "rounded-md bg-brand px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50";
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 p-4" role="dialog" aria-modal="true">
-      <div className="w-full max-w-4xl rounded-xl bg-white shadow-2xl">
+  const panel = (
+    <section ref={panelRef} className="scroll-mt-32" aria-label={title}>
+      <div className="w-full rounded-xl border-2 border-indigo-200 bg-white shadow-lg dark:border-indigo-900 dark:bg-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3">
           <div className="font-semibold">{title}</div>
           <div className="flex flex-wrap gap-2">
@@ -88,6 +97,8 @@ export default function RecordModal({
           </div>
         )}
       </div>
-    </div>
+    </section>
   );
+
+  return slot ? createPortal(panel, slot) : panel;
 }

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { usePersistedModal } from "../../hooks/usePersistedModal";
 import { toast } from "sonner";
 import { Plus } from "lucide-react";
 import { useT } from "../../lib/i18n";
@@ -28,12 +29,15 @@ interface Props {
   search: string;
 }
 
+const isNewForm = (f: { id: string | null }) => f.id === null;
+
 export default function BlendedTab({ csId, csLabel, campusName, units, canApprove, search }: Props) {
   const { tx } = useT();
   const { profile } = useAuth();
   const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
   const b = useBlendedPlans(csId);
   const [form, setForm] = useState<{ id: string | null; draft: BlendedDraft; startInEdit: boolean } | null>(null);
+  usePersistedModal(`plans:blended-form:${csId}`, form, setForm, isNewForm);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 

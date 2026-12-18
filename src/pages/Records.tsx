@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { usePersistedModal } from "../hooks/usePersistedModal";
 import { toast } from "sonner";
 import { Plus, AlertTriangle, RefreshCw } from "lucide-react";
 import { useT } from "../lib/i18n";
@@ -31,6 +32,7 @@ const TABS: { key: Tab; ne: string; en: string; ready: boolean }[] = [
   { key: "leave", ne: "बिदा", en: "Leave", ready: false },
 ];
 
+const isNewMode = (m: { mode: string }) => m.mode === "new";
 type ModalState = { mode: "new" | "view" | "edit"; id: string | null; draft: AssessmentDraft; roster: RosterStudent[]; marks: Record<string, MarkEntry> } | null;
 
 export default function Records() {
@@ -45,6 +47,7 @@ export default function Records() {
   const typeList = useAssessmentTypes();
   const kinds = typeList.types.filter((t) => t.isActive).map((t) => ({ code: t.code, label: tx(t.nameNe, t.nameEn) }));
   const [modal, setModal] = useState<ModalState>(null);
+  usePersistedModal("records:assessment-form", modal, setModal, isNewMode);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 

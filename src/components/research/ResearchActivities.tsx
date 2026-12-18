@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { usePersistedModal } from "../../hooks/usePersistedModal";
 import { toast } from "sonner";
 import { Plus, Settings2, AlertTriangle, RefreshCw, FileText } from "lucide-react";
 import { useT } from "../../lib/i18n";
@@ -20,6 +21,8 @@ import CategoryManager from "./CategoryManager";
 
 type Modal = { mode: "new" | "view" | "edit"; id: string | null; draft: ActivityDraft; file: File | null; oldPath: string | null; currentName: string | null } | null;
 
+const isNewMode = (m: { mode: string }) => m.mode === "new";
+
 export default function ResearchActivities() {
   const { tx, pick } = useT();
   const { can } = useAuth();
@@ -29,6 +32,9 @@ export default function ResearchActivities() {
   const [catFilter, setCatFilter] = useState("");
   const [search, setSearch] = useState("");
   const [modal, setModal] = useState<Modal>(null);
+  const persistable = useMemo(() => (modal ? { ...modal, file: null } : null), [modal]);
+  const restoreModal = useCallback((v: typeof persistable) => setModal(v), []);
+  usePersistedModal("research:form", persistable, restoreModal, isNewMode);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [showCats, setShowCats] = useState(false);

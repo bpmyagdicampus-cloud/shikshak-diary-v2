@@ -12,22 +12,22 @@ import EmptyState from "../common/EmptyState";
 import type { ItemAction } from "../ItemMenu";
 import NoteForm from "./NoteForm";
 import NotesList from "./NotesList";
-import { useDraft } from "../../hooks/useDraft";
-import DraftBanner from "../common/DraftBanner";
+import { usePersistedModal } from "../../hooks/usePersistedModal";
 
 /** नोट र रिमाइन्डर: Show list चेकबक्स, category फिल्टर, खोज, र पूरा चौडाइको लिस्ट */
 
 type Modal = { id: string | null; draft: NoteDraft; mode: "new" | "edit" | "view" } | null;
+const isNewNote = (m: { mode: string }) => m.mode === "new";
 
 export default function NotesPanel() {
   const { tx, lang } = useT();
   const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
   const notes = useTeacherNotes();
-  const newDraft = useDraft<NoteDraft>("notes:new", emptyNote());
   const [showList, setShowList] = useState(false);
   const [cat, setCat] = useState<NoteCategory | "all">("all");
   const [q, setQ] = useState("");
   const [modal, setModal] = useState<Modal>(null);
+  usePersistedModal("notes:form", modal, setModal, isNewNote);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
@@ -45,7 +45,7 @@ export default function NotesPanel() {
   const pending = notes.rows.filter((r) => r.category === "reminder" && r.reminderStatus === "pending");
   const catLabel = (k: NoteCategory) => { const c = catInfo(k); return lang === "ne" ? c.ne : c.en; };
 
-  const openNew = () => { setErrs({}); setModal({ id: null, draft: newDraft.hasDraft ? newDraft.value : emptyNote(), mode: "new" }); };
+  const openNew = () => { setErrs({}); setModal({ id: null, draft: emptyNote(), mode: "new" }); };
   const openRow = (r: NoteRow, mode: "view" | "edit") => {
     setErrs({});
     setModal({ id: r.id, mode, draft: { date: r.date, category: r.category, title: r.title, details: r.details, agenda: r.agenda, discussion: r.discussion, decisions: r.decisions, remindTime: r.remindTime ?? "", reminderStatus: r.reminderStatus ?? "pending" } });
@@ -62,7 +62,6 @@ export default function NotesPanel() {
     const err = await notes.save(d, modal.id);
     setBusy(false);
     if (err) { toast.error(err); return false; }
-    if (modal.mode === "new") newDraft.clear();
     toast.success(tx("सेभ भयो", "Saved"));
     return true;
   };
@@ -167,14 +166,7 @@ export default function NotesPanel() {
               </div>
             ) : <div />
           }
-          editContent={
-            <div className="space-y-4">
-              {modal.mode === "new" && newDraft.hasDraft && (
-                <DraftBanner savedAt={newDraft.savedAt} onRestore={() => setModal({ ...modal, draft: newDraft.restore() })} onDiscard={() => { newDraft.discard(); setModal({ ...modal, draft: emptyNote() }); }} />
-              )}
-              <NoteForm d={modal.draft} set={(nd) => { setModal({ ...modal, draft: nd }); if (modal.mode === "new") newDraft.setValue(nd); }} errors={errs} />
-            </div>
-          }
+          editContent={<NoteForm d={modal.draft} set={(nd) => setModal({ ...modal, draft: nd })} errors={errs} />}
           canEdit={modal.mode === "view"}
           onSave={save}
           onCancel={() => setModal(null)}

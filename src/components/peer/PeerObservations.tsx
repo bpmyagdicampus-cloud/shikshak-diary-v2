@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { usePersistedModal } from "../../hooks/usePersistedModal";
 import { toast } from "sonner";
 import { Plus, AlertTriangle, RefreshCw, Users } from "lucide-react";
 import { useT } from "../../lib/i18n";
@@ -20,6 +21,8 @@ import { useSetupOptions } from "../../hooks/useSetupOptions";
 type View = "conducted" | "received";
 type Modal = { mode: "new" | "edit" | "view" | "reply"; id: string | null; form: PeerForm; row: PeerRow | null; reply: string } | null;
 
+const isNewMode = (m: { mode: string }) => m.mode === "new";
+
 export default function PeerObservations() {
   const { tx, lang } = useT();
   const { profile } = useAuth();
@@ -32,6 +35,7 @@ export default function PeerObservations() {
   const [view, setView] = useState<View>("conducted");
   const [teachers, setTeachers] = useState<{ id: string; name: string }[]>([]);
   const [modal, setModal] = useState<Modal>(null);
+  usePersistedModal("peer:form", modal, setModal, isNewMode);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const myName = profile?.full_name || profile?.email || "";

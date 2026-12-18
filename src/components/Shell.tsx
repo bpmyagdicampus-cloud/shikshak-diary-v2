@@ -12,6 +12,7 @@ import { displayDate } from "../lib/dates";
 import { todayIso } from "../lib/calendarDays";
 import { applyAppearance, readFont, readTheme, type FontSize, type Theme } from "../lib/theme";
 import ProfileMenu from "./profile/ProfileMenu";
+import { FormSlotContext } from "../lib/formSlot";
 
 /**
  * v3 Shell:
@@ -311,11 +312,22 @@ export default function Shell() {
 
       <main className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
         {tabs.map((k) => (
-          <div key={k} hidden={k !== currentKey}>
+          <TabPane key={k} active={k === currentKey}>
             {cache.current.get(k)}
-          </div>
+          </TabPane>
         ))}
       </main>
+    </div>
+  );
+}
+
+/** एउटा tab: माथि फारम स्लट, तल पृष्ठ। Hidden भए पनि mount रहन्छ (अवस्था कायम)। */
+function TabPane({ active, children }: { active: boolean; children: ReactNode }) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  return (
+    <div hidden={!active}>
+      <div ref={setSlot} className="mb-6 empty:hidden" />
+      <FormSlotContext.Provider value={slot}>{children}</FormSlotContext.Provider>
     </div>
   );
 }
