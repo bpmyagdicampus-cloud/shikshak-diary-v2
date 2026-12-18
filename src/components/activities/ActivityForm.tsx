@@ -19,7 +19,8 @@ export default function ActivityForm({ d, setD, categories, errors }: Props) {
   const { tx, pick } = useT();
   const active = categories.filter((c) => c.isActive || c.id === d.categoryId);
   const selected = categories.find((c) => c.id === d.categoryId);
-  const unitLabel = selected?.unit === "hours" ? tx("घण्टा", "hours") : tx("संख्या", "count");
+  const isHours = selected?.unit === "hours";
+  const unitLabel = isHours ? tx("घण्टा", "hours") : tx("संख्या", "count");
 
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -37,9 +38,9 @@ export default function ActivityForm({ d, setD, categories, errors }: Props) {
         </PlanField>
         <FieldError code={errors.title} />
       </div>
-      <PlanField label={tx(`${unitLabel} *`, `${unitLabel === "घण्टा" ? "Hours" : "Count"} *`)}>
-        <input className={INPUT} type="number" min={0.01} step={unitLabel === "घण्टा" ? 0.5 : 1} inputMode="decimal" value={d.quantity} onChange={(e) => setD({ ...d, quantity: Number(e.target.value) })} />
-        <p className="helper mt-1.5">{selected?.unit === "hours" ? tx("कति घण्टा गरिएको हो लेख्नुहोस्।", "Enter how many hours.") : tx("कति वटा हो लेख्नुहोस्।", "Enter how many.")}</p>
+      <PlanField label={tx(`${unitLabel} *`, `${isHours ? "Hours" : "Count"} *`)}>
+        <input className={INPUT} type="number" min={0.01} step={isHours ? 0.5 : 1} inputMode="decimal" value={d.quantity} onChange={(e) => setD({ ...d, quantity: Number(e.target.value) })} />
+        <p className="helper mt-1.5">{isHours ? tx("कति घण्टा गरिएको हो लेख्नुहोस्।", "Enter how many hours.") : tx("कति वटा हो लेख्नुहोस्।", "Enter how many.")}</p>
         <FieldError code={errors.quantity} />
       </PlanField>
       <div className="sm:col-span-2">
