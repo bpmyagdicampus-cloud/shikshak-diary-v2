@@ -41,7 +41,7 @@ export default function KpiCards(p: Props) {
   return (
     <section className={`grid gap-4 ${cols}`} aria-label={tx("सारांश", "Summary")}>
       {cards.map((c) => (
-        <div key={c.key} className="card flex items-start gap-4">
+        <div key={c.key} className="home-box bg-white p-4 dark:bg-slate-900 flex items-start gap-4">
           <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${c.tone}`}>
             <c.icon className="h-5 w-5" aria-hidden="true" />
           </span>

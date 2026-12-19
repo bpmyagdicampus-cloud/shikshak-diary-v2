@@ -12,6 +12,7 @@ import { displayDate } from "../lib/dates";
 import { todayIso } from "../lib/calendarDays";
 import { applyAppearance, readFont, readTheme, type FontSize, type Theme } from "../lib/theme";
 import ProfileMenu from "./profile/ProfileMenu";
+import GlobalNoticePopup from "./common/NoticePopupModal";
 import { FormSlotContext } from "../lib/formSlot";
 
 /**
@@ -62,6 +63,7 @@ export default function Shell() {
   const menus: MenuItem[] = [
     { key: "home", ne: "गृहपृष्ठ", en: "Home", icon: Home, show: true, to: "/" },
     { key: "diary", ne: "दैनिक डायरी", en: "Daily diary", icon: NotebookPen, show: can.teacher, to: "/diary" },
+    { key: "sqc", ne: "SQC गुणस्तर नियन्त्रण", en: "SQC quality control", icon: CheckSquare, show: can.student || can.teacher || can.deptHead || can.campusAdmin || can.superAdmin, to: "/sqc" },
     {
       key: "plans", ne: "शिक्षण योजना", en: "Teaching plans", icon: CalendarRange, show: can.teacher || can.deptHead || can.campusAdmin,
       children: [
@@ -79,15 +81,17 @@ export default function Shell() {
         { to: "/records?tab=research", ne: "अनुसन्धान र क्रियाकलाप", en: "Research & activities", icon: Activity, show: true },
         { to: "/records?tab=peer", ne: "सहकर्मी अवलोकन", en: "Peer observation", icon: Eye, show: true },
         { to: "/records?tab=notes", ne: "नोट र रिमाइन्डर", en: "Notes & reminders", icon: StickyNote, show: true },
+        { to: "/records?tab=leave", ne: "बिदा व्यवस्थापन", en: "Leave requests", icon: CalendarDays, show: true },
       ],
     },
     {
-      key: "reports", ne: "प्रतिवेदन", en: "Reports", icon: BarChart3, show: can.campusAdmin || can.deptHead || can.superAdmin,
+      key: "reports", ne: "प्रतिवेदन", en: "Reports", icon: BarChart3, show: can.teacher || can.campusAdmin || can.deptHead || can.superAdmin,
       children: [
-        { to: "/reports", ne: "कार्यसम्पादन प्रतिवेदन", en: "Performance report", icon: BarChart3, show: can.campusAdmin || can.deptHead || can.superAdmin },
+        { to: "/reports", ne: "मासिक कार्यसम्पादन प्रतिवेदन", en: "Monthly performance report", icon: BarChart3, show: can.teacher || can.campusAdmin || can.deptHead || can.superAdmin },
         { to: "/audit", ne: "गतिविधि अभिलेख", en: "Audit logs", icon: ShieldCheck, show: canApprove },
       ],
     },
+    { key: "notices", ne: "सूचना बोर्ड", en: "Notices", icon: Bell, show: true, to: "/notices" },
     { key: "calendar", ne: "वार्षिक भित्तेपात्रो", en: "Annual calendar", icon: CalendarDays, show: true, to: "/calendar" },
     {
       key: "setup", ne: "सेटअप", en: "Setup", icon: Settings, show: can.campusAdmin || can.superAdmin,
@@ -106,6 +110,7 @@ export default function Shell() {
       key: "department", ne: "विभाग व्यवस्थापन", en: "Department management", icon: Layers, show: can.campusAdmin || can.deptHead || can.teacher,
       children: [
         { to: "/department/academic-calendar", ne: "शैक्षिक कार्यतालिका", en: "Academic calendar", icon: CalendarDays, show: true },
+        { to: "/department/quality", ne: "प्रशासनिक तथा गुणस्तर (QAA)", en: "Admin & quality (QAA)", icon: ShieldCheck, show: true },
       ],
     },
     { key: "superadmins", ne: "सुपर एडमिन", en: "Super admins", icon: GraduationCap, show: can.superAdmin, to: "/superadmins" },
@@ -172,7 +177,7 @@ export default function Shell() {
   const today = todayIso();
 
   const topCls = (active: boolean) =>
-    `inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors ${active ? "bg-white/15 text-white" : "text-indigo-100 hover:bg-white/10 hover:text-white"}`;
+    `inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-[12.5px] xl:gap-1.5 xl:px-2.5 xl:text-[13px] font-medium transition-colors ${active ? "bg-white/15 text-white" : "text-indigo-100 hover:bg-white/10 hover:text-white"}`;
   const menuActive = (m: MenuItem) => (m.to ? isLeafActive(m.to) : (m.children ?? []).some((c) => pathOf(c.to) === location.pathname));
 
   return (
@@ -231,7 +236,7 @@ export default function Shell() {
 
         {/* माथिको मेनु: सबमेनु तल झुण्डिन्छ */}
         <nav aria-label={tx("मुख्य मेनु", "Main menu")} className="hidden bg-indigo-700 lg:block dark:bg-indigo-900">
-          <div className="flex flex-wrap items-center gap-1 px-4 py-1 sm:px-6">
+          <div className="flex flex-nowrap items-center gap-0.5 px-3 py-1 xl:gap-1 xl:px-5">
             {visible.map((m) =>
               m.to ? (
                 <NavLink key={m.key} to={m.to} end className={() => topCls(isLeafActive(m.to as string))} onMouseEnter={() => prefetchRoute(pathOf(m.to as string))}>
@@ -350,6 +355,7 @@ function Seg({ value, onChange, options }: { value: string; onChange: (v: string
           {o.icon && <o.icon className="h-4 w-4" aria-hidden="true" />}{o.l}
         </button>
       ))}
+      <GlobalNoticePopup />
     </div>
   );
 }

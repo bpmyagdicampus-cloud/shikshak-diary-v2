@@ -18,11 +18,12 @@ export interface CalendarGridProps {
   events: CalEvent[];
   weeklyOff: number[];
   system: "bs" | "ad";
+  compact?: boolean;
 }
 
 interface Cell { iso: string; primary: number; secondary: number; tone: Tone; events: CalEvent[]; weekly: boolean }
 
-export default function CalendarGrid({ events, weeklyOff, system }: CalendarGridProps) {
+export default function CalendarGrid({ events, weeklyOff, system, compact = false }: CalendarGridProps) {
   const { tx, lang } = useT();
   const today = todayIso();
   const [ym, setYm] = useState<{ y: number; m: number }>(() => {
@@ -110,6 +111,7 @@ export default function CalendarGrid({ events, weeklyOff, system }: CalendarGrid
       </div>
 
       {/* Legend (सबै दृश्यमा) */}
+      {!compact && (
       <ul className="flex flex-wrap gap-x-4 gap-y-2" aria-label={tx("रङ संकेत", "Colour legend")}>
         {LEGEND.map((l) => (
           <li key={l.tone} className="flex items-center gap-1.5 helper">
@@ -118,6 +120,7 @@ export default function CalendarGrid({ events, weeklyOff, system }: CalendarGrid
           </li>
         ))}
       </ul>
+      )}
 
       {/* Desktop: ग्रिड */}
       <div className="hidden md:block">
@@ -137,18 +140,18 @@ export default function CalendarGrid({ events, weeklyOff, system }: CalendarGrid
                 key={c.iso}
                 type="button"
                 onClick={() => setPicked(c.iso)}
-                className={`flex h-24 flex-col items-stretch rounded-lg border p-1.5 text-left transition-colors hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-ring/40 ${CELL_CLS[c.tone]} ${isToday ? "ring-2 ring-brand ring-offset-1" : ""}`}
+                className={`flex ${compact ? "h-14 p-1" : "h-24 p-1.5"} flex-col items-stretch rounded-lg border text-left transition-colors hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-ring/40 ${CELL_CLS[c.tone]} ${isToday ? "ring-2 ring-brand ring-offset-1 dark:ring-offset-slate-900" : ""}`}
               >
                 <span className="flex items-baseline justify-between">
-                  <span className="text-base font-semibold leading-none num">{c.primary}</span>
+                  <span className={`${compact ? "text-xs" : "text-base"} font-semibold leading-none num`}>{c.primary}</span>
                   <span className="text-[10px] leading-none opacity-70 num">{c.secondary}</span>
                 </span>
-                <span className="mt-0.5 truncate text-[11px] leading-tight opacity-80">{tithiName(c.iso, lang)}</span>
+                {!compact && <span className="mt-0.5 truncate text-[11px] leading-tight opacity-80">{tithiName(c.iso, lang)}</span>}
                 <span className="mt-auto space-y-0.5">
-                  {c.events.slice(0, 2).map((e) => (
-                    <span key={e.id} className="block truncate text-[11px] font-medium leading-tight">{e.title}</span>
+                  {c.events.slice(0, compact ? 1 : 2).map((e) => (
+                    <span key={e.id} className={`block truncate font-medium leading-tight ${compact ? "text-[9px]" : "text-[11px]"}`}>{e.title}</span>
                   ))}
-                  {c.events.length > 2 && <span className="block text-[10px] opacity-80">+{c.events.length - 2}</span>}
+                  {c.events.length > (compact ? 1 : 2) && <span className="block text-[9px] opacity-80">+{c.events.length - (compact ? 1 : 2)}</span>}
                 </span>
               </button>
             );
@@ -156,14 +159,51 @@ export default function CalendarGrid({ events, weeklyOff, system }: CalendarGrid
         </div>
       </div>
 
-      {/* Mobile: Agenda (कार्यक्रम/बिदा भएका दिन मात्र) */}
-      <div className="md:hidden">
-        <CalendarAgenda
-          cells={cells.filter((c) => c.events.length > 0)}
-          system={system}
-          onOpen={(iso) => setPicked(iso)}
-          monthIsos={monthIsos}
-        />
+      {/* Mobile: सानो ग्रिड क्यालेन्डर + तल Agenda */}
+      <div className="space-y-4 md:hidden">
+        <div className="rounded-xl border border-indigo-200/80 bg-white p-2.5 shadow-sm dark:border-indigo-500/30 dark:bg-slate-900">
+          <div className="grid grid-cols-7 gap-1 pb-1.5">
+            {WEEK.map((w) => (
+              <div key={w.en} className={`text-center text-[10px] font-semibold ${w.en === "Sat" ? "text-rose-500" : "text-slate-500 dark:text-slate-400"}`}>
+                {lang === "ne" ? w.ne : w.en.slice(0, 2)}
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-7 gap-1">
+            {Array.from({ length: leading }).map((_, i) => <div key={`m-lead-${i}`} />)}
+            {cells.map((c) => {
+              const isToday = c.iso === today;
+              const dotCls =
+                c.tone === "holiday" ? "bg-rose-500" :
+                c.tone === "exam" ? "bg-amber-500" :
+                c.tone === "dept" ? "bg-violet-500" :
+                c.tone === "campus" ? "bg-indigo-500" : "";
+              return (
+                <button
+                  key={`m-${c.iso}`}
+                  type="button"
+                  onClick={() => setPicked(c.iso)}
+                  className={`flex h-10 flex-col items-center justify-center rounded-lg border text-center transition ${CELL_CLS[c.tone]} ${isToday ? "ring-2 ring-brand ring-offset-1 dark:ring-offset-slate-900" : ""}`}
+                >
+                  <span className="text-xs font-semibold leading-none num">{c.primary}</span>
+                  {c.events.length > 0 ? (
+                    <span className={`mt-1 h-1 w-1 rounded-full ${dotCls || "bg-indigo-500"}`} aria-hidden="true" />
+                  ) : (
+                    <span className="mt-0.5 text-[8px] leading-none opacity-60 num">{c.secondary}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        {!compact && (
+          <CalendarAgenda
+            cells={cells.filter((c) => c.events.length > 0)}
+            system={system}
+            onOpen={(iso) => setPicked(iso)}
+            monthIsos={monthIsos}
+          />
+        )}
       </div>
 
       <p className="helper">
