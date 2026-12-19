@@ -22,6 +22,9 @@ export function actionLabel(a: AuditAction, tx: (ne: string, en: string) => stri
     import: tx("Import", "Import"),
     sqc_set: tx("SQC प्रतिनिधि", "SQC rep"),
     login_request: tx("लगइन माग", "Login request"),
+    password_reset: tx("पासवर्ड रिसेट", "Password reset"),
+    resolve: tx("समाधान गरियो", "Resolved"),
+    status_change: tx("स्थिति परिवर्तन", "Status changed"),
   };
   return map[a];
 }

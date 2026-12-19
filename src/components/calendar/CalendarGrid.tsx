@@ -177,7 +177,7 @@ export default function CalendarGrid({ events, weeklyOff, system, compact = fals
                 c.tone === "holiday" ? "bg-rose-500" :
                 c.tone === "exam" ? "bg-amber-500" :
                 c.tone === "dept" ? "bg-violet-500" :
-                c.tone === "campus" ? "bg-indigo-500" : "";
+                c.tone === "event" ? "bg-indigo-500" : "";
               return (
                 <button
                   key={`m-${c.iso}`}
