@@ -19,6 +19,7 @@ import { useSearchParams } from "react-router-dom";
 import ResearchActivities from "../components/research/ResearchActivities";
 import PeerObservations from "../components/peer/PeerObservations";
 import NotesPanel from "../components/notes/NotesPanel";
+import LeavePanel from "../components/records/LeavePanel";
 
 /** Records: Student assessment & exams (अन्य tab पछि) */
 
@@ -29,7 +30,7 @@ const TABS: { key: Tab; ne: string; en: string; ready: boolean }[] = [
   { key: "research", ne: "अनुसन्धान र क्रियाकलाप", en: "Research & activities", ready: true },
   { key: "peer", ne: "सहकर्मी अवलोकन", en: "Peer observation", ready: true },
   { key: "notes", ne: "नोट र रिमाइन्डर", en: "Notes & reminders", ready: true },
-  { key: "leave", ne: "बिदा", en: "Leave", ready: false },
+  { key: "leave", ne: "बिदा", en: "Leave", ready: true },
 ];
 
 const isNewMode = (m: { mode: string }) => m.mode === "new";
@@ -121,8 +122,9 @@ export default function Records() {
       {tab === "research" && <ResearchActivities />}
       {tab === "peer" && <PeerObservations />}
       {tab === "notes" && <NotesPanel />}
+      {tab === "leave" && <LeavePanel />}
 
-      {tab !== "assessment" && tab !== "research" && tab !== "peer" && tab !== "notes" && (
+      {tab !== "assessment" && tab !== "research" && tab !== "peer" && tab !== "notes" && tab !== "leave" && (
         <div className="card py-12 text-center"><p className="card-title">{tx("यो भाग छिट्टै थपिनेछ", "This section will be added soon")}</p></div>
       )}
 

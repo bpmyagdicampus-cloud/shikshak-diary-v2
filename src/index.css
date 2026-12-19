@@ -112,3 +112,40 @@ html.dark .bg-brand-soft, html.dark .bg-indigo-50 { background-color: #1e1b4b; }
 html.dark .text-indigo-700, html.dark .text-brand { color: #a5b4fc; }
 html.dark input::placeholder, html.dark textarea::placeholder { color: #64748b; }
 html.dark .print-sheet, html.dark .print-sheet * { color: #0f172a; }
+
+/* ---- Home sky card animations & dark-mode friendly card borders ---- */
+@keyframes skyTwinkle {
+  0%, 100% { opacity: 0.25; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1.2); }
+}
+@keyframes skyGlowText {
+  0%, 100% { opacity: 0.88; text-shadow: 0 0 6px rgba(255,255,255,0.25); }
+  50% { opacity: 1; text-shadow: 0 0 14px rgba(255,255,255,0.72), 0 0 24px rgba(255,255,255,0.35); }
+}
+@keyframes skyDotBlink {
+  0%, 100% { opacity: 0.3; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1.25); }
+}
+.sky-twinkle { animation: skyTwinkle 2.6s ease-in-out infinite; }
+.sky-twinkle-slow { animation: skyTwinkle 3.8s ease-in-out infinite; }
+.sky-glow-text { animation: skyGlowText 2.4s ease-in-out infinite; }
+.sky-dot-blink { animation: skyDotBlink 1.5s ease-in-out infinite; }
+
+.home-box {
+  border-radius: 1rem;
+  border: 1px solid rgba(99, 102, 241, 0.28);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 0 0 1px rgba(99, 102, 241, 0.06);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.home-box:hover {
+  border-color: rgba(99, 102, 241, 0.5);
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.09);
+}
+html.dark .home-box {
+  border-color: rgba(129, 140, 248, 0.34);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(129, 140, 248, 0.12);
+}
+html.dark .home-box:hover {
+  border-color: rgba(165, 180, 252, 0.55);
+  box-shadow: 0 4px 14px rgba(99, 102, 241, 0.2);
+}

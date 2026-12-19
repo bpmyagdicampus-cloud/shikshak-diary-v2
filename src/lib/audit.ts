@@ -7,8 +7,34 @@ import { useAuthStore } from "./store";
  * - Summary मा व्यक्तिगत/संवेदनशील डाटा नराख्नु (केवल ID र छोटो वर्णन)।
  */
 
-export type AuditAction = "create" | "update" | "delete" | "submit" | "approve" | "import" | "sqc_set" | "login_request";
-export type AuditEntity = "diary" | "course_unit" | "lesson_plan" | "student" | "member";
+export type AuditAction =
+  | "create"
+  | "update"
+  | "delete"
+  | "submit"
+  | "approve"
+  | "import"
+  | "sqc_set"
+  | "login_request"
+  | "password_reset"
+  | "resolve"
+  | "status_change";
+
+export type AuditEntity =
+  | "diary"
+  | "course_unit"
+  | "lesson_plan"
+  | "student"
+  | "member"
+  | "auth_user"
+  | "sqc_log"
+  | "sqc_issue"
+  | "department_quality"
+  | "leave_request"
+  | "report_submission"
+  | "budget_line"
+  | "campus_notice"
+  | "department_supervision";
 
 export interface AuditEvent {
   action: AuditAction;

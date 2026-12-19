@@ -25,6 +25,9 @@ const AcademicCalendar = lazy(() => import("./pages/AcademicCalendar"));
 const AuditLogs = lazy(() => import("./pages/AuditLogs"));
 const Reports = lazy(() => import("./pages/Reports"));
 const Records = lazy(() => import("./pages/Records"));
+const SqcPortal = lazy(() => import("./pages/SqcPortal"));
+const DepartmentQaa = lazy(() => import("./pages/DepartmentQaa"));
+const Notices = lazy(() => import("./pages/Notices"));
 
 function Loading() {
   const { t } = useT();
@@ -87,8 +90,10 @@ export default function App() {
         <Route path="superadmins" element={<RequireRole ok={can.superAdmin}><SuperAdmins /></RequireRole>} />
         <Route path="orgs" element={<RequireRole ok={can.superAdmin}><Organizations /></RequireRole>} />
         <Route path="calendar" element={<AnnualCalendar />} />
+        <Route path="notices" element={<Notices />} />
         <Route path="setup/annual-calendar" element={<RequireRole ok={can.campusAdmin}><AnnualCalendar /></RequireRole>} />
         <Route path="department/academic-calendar" element={<RequireRole ok={can.campusAdmin || can.deptHead || can.teacher}><AcademicCalendar /></RequireRole>} />
+        <Route path="department/quality" element={<RequireRole ok={can.campusAdmin || can.deptHead || can.teacher || can.superAdmin}><DepartmentQaa /></RequireRole>} />
         <Route path="plans" element={<RequireRole ok={can.teacher || can.deptHead || can.campusAdmin}><Plans /></RequireRole>} />
         <Route path="diary" element={<RequireRole ok={can.teacher}><Diary /></RequireRole>} />
         <Route path="students" element={<RequireRole ok={can.campusAdmin || can.deptHead}><Students /></RequireRole>} />
@@ -99,7 +104,8 @@ export default function App() {
         <Route path="members" element={<RequireRole ok={can.campusAdmin}><Members /></RequireRole>} />
         <Route path="years" element={<RequireRole ok={can.campusAdmin}><AcademicYears /></RequireRole>} />
         <Route path="records" element={<RequireRole ok={can.teacher || can.deptHead || can.campusAdmin}><Records /></RequireRole>} />
-        <Route path="reports" element={<RequireRole ok={can.campusAdmin || can.deptHead || can.superAdmin}><Reports /></RequireRole>} />
+        <Route path="reports" element={<RequireRole ok={can.teacher || can.campusAdmin || can.deptHead || can.superAdmin}><Reports /></RequireRole>} />
+        <Route path="sqc" element={<RequireRole ok={can.student || can.teacher || can.deptHead || can.campusAdmin || can.superAdmin}><SqcPortal /></RequireRole>} />
         <Route path="audit" element={<RequireRole ok={can.campusAdmin || can.deptHead}><AuditLogs /></RequireRole>} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

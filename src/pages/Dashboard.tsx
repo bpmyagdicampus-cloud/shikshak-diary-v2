@@ -12,8 +12,9 @@ import RecentDiary from "../components/dashboard/RecentDiary";
 import UpcomingPlans from "../components/dashboard/UpcomingPlans";
 import PendingReminders from "../components/dashboard/PendingReminders";
 import { usePendingReminders } from "../hooks/usePendingReminders";
-import { useCampusInfo, useTodayClasses, useClassProgress, useUpcomingEvents } from "../hooks/useHomeExtras";
-import { CampusCard, TodayClassesCard, ClassProgressCard, UpcomingEventsCard } from "../components/dashboard/HomeWidgets";
+import { useCampusInfo, useTodayClasses, useClassProgress } from "../hooks/useHomeExtras";
+import { CampusCard, TodayClassesCard, ClassProgressCard } from "../components/dashboard/HomeWidgets";
+import HomeCalendarSection from "../components/dashboard/HomeCalendarSection";
 
 /** गृहपृष्ठ: अभिवादन र मिति, KPI कार्ड, हालैका डायरी, र आगामी योजना (UI_RULES.md अनुसार) */
 export default function Dashboard() {
@@ -30,16 +31,15 @@ export default function Dashboard() {
   const campus = useCampusInfo();
   const todayClasses = useTodayClasses(userId);
   const progress = useClassProgress(userId);
-  const events = useUpcomingEvents();
 
   const hour = new Date().getHours();
-  const greeting = hour < 12 ? tx("शुभ प्रभात", "Good morning") : hour < 17 ? tx("शुभ दिन", "Good afternoon") : tx("शुभ सन्ध्या", "Good evening");
+  const greeting = hour >= 5 && hour < 12 ? tx("शुभ प्रभात", "Good morning") : hour >= 12 && hour < 17 ? tx("शुभ दिन", "Good afternoon") : hour >= 17 && hour < 20 ? tx("शुभ सन्ध्या", "Good evening") : tx("शुभ रात्रि", "Good night");
   const today = todayIso();
   const firstName = (profile?.full_name || profile?.email || "").split(" ")[0];
 
   return (
     <div className="space-y-6 sm:space-y-8">
-      <CampusCard info={campus} greeting={greeting} dateBs={displayDate(today, "bs")} />
+      <CampusCard info={campus} greeting={greeting} dateBs={displayDate(today, "bs")} dateAd={displayDate(today, "ad")} hour={hour} />
 
       <DashboardHeader
         name={firstName}
@@ -87,9 +87,10 @@ export default function Dashboard() {
         <TodayClassesCard items={todayClasses} loading={data.loading} />
       </div>
 
+      <HomeCalendarSection />
+
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <UpcomingEventsCard items={events} />
-        <section className="space-y-3 lg:col-span-2">
+        <section className="home-box space-y-3 bg-white p-5 lg:col-span-2 dark:bg-slate-900">
           <div className="flex items-center justify-between">
             <h2 className="section-title">{tx("हालैका डायरी", "Recent diary entries")}</h2>
             <button type="button" onClick={() => navigate("/diary")} className="text-sm font-medium text-brand hover:underline">{tx("सबै हेर्नुहोस्", "View all")}</button>
@@ -97,7 +98,7 @@ export default function Dashboard() {
           <RecentDiary items={data.recentDiary} loading={data.loading} datePref={datePref} onAdd={() => navigate("/diary")} onOpen={() => navigate("/diary")} />
         </section>
 
-        <section className="space-y-3">
+        <section className="home-box space-y-3 bg-white p-5 dark:bg-slate-900">
           <div className="flex items-center justify-between">
             <h2 className="section-title">{tx("आगामी योजना", "Upcoming plans")}</h2>
             <button type="button" onClick={() => navigate("/plans")} className="text-sm font-medium text-brand hover:underline">{tx("सबै हेर्नुहोस्", "View all")}</button>

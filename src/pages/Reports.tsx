@@ -14,6 +14,9 @@ import ReportKpis from "../components/reports/ReportKpis";
 import ReportTableDesktop from "../components/reports/ReportTableDesktop";
 import ReportCardMobile from "../components/reports/ReportCardMobile";
 import ReportPrintSheet, { type PrintMeta } from "../components/reports/ReportPrintSheet";
+import SubmissionsInbox from "../components/reports/SubmissionsInbox";
+import TeacherMonthlySheet from "../components/reports/TeacherMonthlySheet";
+import AnnualPlanProgressSheet from "../components/reports/AnnualPlanProgressSheet";
 
 /** प्रतिवेदन पृष्ठ (container). डाटा → useReports; प्रस्तुति → components/reports. */
 
@@ -26,6 +29,7 @@ export default function Reports() {
   const r = useReports();
   const [org, setOrg] = useState<OrgInfo | null>(null);
   const [deptHeadName, setDeptHeadName] = useState("");
+  const [reportTab, setReportTab] = useState<"monthly" | "annual" | "overview">("monthly");
 
   // क्याम्पसको आधिकारिक विवरण (print header र चीफ हस्ताक्षर)
   useEffect(() => {
@@ -90,6 +94,12 @@ export default function Reports() {
 
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2 print:hidden dark:border-slate-700">
+        <button type="button" className={reportTab === "monthly" ? "btn-primary text-xs" : "btn-ghost text-xs"} onClick={() => setReportTab("monthly")}>{tx("शिक्षक मासिक प्रतिवेदन", "Teacher monthly report")}</button>
+        <button type="button" className={reportTab === "annual" ? "btn-primary text-xs" : "btn-ghost text-xs"} onClick={() => setReportTab("annual")}>{tx("वार्षिक योजना बनाम वास्तविक प्रगति", "Annual plan vs actual")}</button>
+        <button type="button" className={reportTab === "overview" ? "btn-primary text-xs" : "btn-ghost text-xs"} onClick={() => setReportTab("overview")}>{tx("विभागीय सारांश र Inbox", "Department overview & inbox")}</button>
+      </div>
+      {reportTab === "monthly" ? <TeacherMonthlySheet /> : reportTab === "annual" ? <AnnualPlanProgressSheet /> : (<>
       <div data-print-hide className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between print:hidden">
         <div className="min-w-0">
           <h1 className="page-title">{tx("प्रतिवेदन", "Reports")}</h1>
@@ -136,6 +146,8 @@ export default function Reports() {
 
       <ReportPrintSheet meta={printMeta} kpis={r.kpis} rows={r.rows} />
 
+      <SubmissionsInbox currentPeriodKey={monthLabel} currentSummary={{ classes: r.kpis.totalClasses, avg_attendance: r.kpis.avgAttendance, approved_pct: r.kpis.approvedPct, active_teachers: r.kpis.activeTeachers }} />
+      </>)}
     </div>
   );
 }

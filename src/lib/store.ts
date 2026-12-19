@@ -154,9 +154,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   init: () => {
     void get().refresh();
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
       set({ session });
-      void get().refresh();
+      if (event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "USER_UPDATED") {
+        void get().refresh();
+      }
     });
     return () => data.subscription.unsubscribe();
   },

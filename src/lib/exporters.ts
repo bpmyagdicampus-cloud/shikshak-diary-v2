@@ -17,7 +17,19 @@ export interface ExportTable {
 }
 
 const esc = (v: string | number): string =>
-  String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  String(v)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+/** Spreadsheet formula injection (=, +, -, @, tab, CR) बाट जोगाउने */
+const safeCell = (v: string | number): string | number => {
+  if (typeof v === "number") return v;
+  const s = String(v);
+  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+};
 
 /** Print/Word को लागि HTML (पुरानो फर्म्याट जस्तै: शीर्ष, विवरण, तालिका, तल) */
 export function toHtml(t: ExportTable): string {
@@ -38,7 +50,6 @@ export function toHtml(t: ExportTable): string {
   .meta td{border:none;padding:2px 4px}
   .k{width:160px;font-weight:bold}
   .foot{margin-top:24px;font-size:12px}
-  /* छाप्दा: हरेक पानामा हेडर दोहोरिन्छ, पङ्क्ति पानाबाट बाहिर काटिँदैन */
   thead{display:table-header-group}
   tr{page-break-inside:avoid}
   .sign{margin-top:36px;width:100%;border:none;page-break-inside:avoid}
@@ -58,15 +69,20 @@ ${t.signatures && t.signatures.length ? `<table class="sign"><tr>${t.signatures.
 /** सबै मेनुको छाप्ने सामान्य रूप: printOrPdf नै प्रयोग गर्नुहोस् */
 export const printTable = (t: ExportTable): void => printOrPdf(t);
 
-/** Print / PDF: नयाँ window खोलेर print dialog (PDF मा Save as PDF छान्नुहोस्) */
+/** Print / PDF: Blob URL + noopener,noreferrer बाट सुरक्षित print */
 export function printOrPdf(t: ExportTable): void {
-  const w = window.open("", "_blank", "width=900,height=700");
-  if (!w) return;
-  w.document.open();
-  w.document.write(toHtml(t));
-  w.document.close();
-  w.focus();
-  w.print();
+  const blob = new Blob([toHtml(t)], { type: "text/html;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const w = window.open(url, "_blank", "noopener,noreferrer,width=900,height=700");
+  if (!w) {
+    URL.revokeObjectURL(url);
+    return;
+  }
+  w.addEventListener("load", () => {
+    w.focus();
+    w.print();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }, { once: true });
 }
 
 /** Word: HTML ढाँचा .doc फाइल (Microsoft Word ले खोल्छ) */
@@ -75,18 +91,18 @@ export function downloadWord(t: ExportTable, filename: string): void {
   download(blob, `${filename}.doc`);
 }
 
-/** Excel: पहिलो पानामा विवरण र तालिका */
+/** Excel: पहिलो पानामा विवरण र तालिका (formula injection सुरक्षित) */
 export function downloadExcel(t: ExportTable, filename: string): void {
   const aoa: (string | number)[][] = [];
-  if (t.campus) aoa.push([t.campus]);
-  aoa.push([t.title]);
-  t.meta.forEach(([k, v]) => aoa.push([k, v]));
+  if (t.campus) aoa.push([safeCell(t.campus)]);
+  aoa.push([safeCell(t.title)]);
+  t.meta.forEach(([k, v]) => aoa.push([safeCell(k), safeCell(v)]));
   aoa.push([]);
-  aoa.push(t.headers);
-  t.rows.forEach((r) => aoa.push(r));
+  aoa.push(t.headers.map(safeCell));
+  t.rows.forEach((r) => aoa.push(r.map(safeCell)));
   if (t.footer) {
     aoa.push([]);
-    aoa.push([t.footer]);
+    aoa.push([safeCell(t.footer)]);
   }
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   const wb = XLSX.utils.book_new();
@@ -103,19 +119,19 @@ function download(blob: Blob, name: string): void {
   URL.revokeObjectURL(url);
 }
 
-/** CSV: Excel मा सिधै खुल्ने (BOM सहित, UTF-8) */
+/** CSV: Excel मा सिधै खुल्ने (BOM सहित, UTF-8, formula injection सुरक्षित) */
 export function downloadCsv(t: ExportTable, filename: string): void {
-  const esc = (v: string | number): string => {
-    const str = String(v);
-    return /[",\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+  const escCsv = (v: string | number): string => {
+    const str = String(safeCell(v));
+    return /[",\n\r]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
   };
   const lines: string[] = [];
-  if (t.campus) lines.push(esc(t.campus));
-  lines.push(esc(t.title));
-  t.meta.forEach(([k, v]) => lines.push(`${esc(k)},${esc(v)}`));
+  if (t.campus) lines.push(escCsv(t.campus));
+  lines.push(escCsv(t.title));
+  t.meta.forEach(([k, v]) => lines.push(`${escCsv(k)},${escCsv(v)}`));
   lines.push("");
-  lines.push(t.headers.map(esc).join(","));
-  t.rows.forEach((r) => lines.push(r.map(esc).join(",")));
+  lines.push(t.headers.map(escCsv).join(","));
+  t.rows.forEach((r) => lines.push(r.map(escCsv).join(",")));
   const blob = new Blob(["\ufeff", lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
   download(blob, `${filename}.csv`);
 }
