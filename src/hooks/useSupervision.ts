@@ -114,7 +114,7 @@ export function useSupervision() {
     void reload();
   }, [reload]);
 
-  const addObservation = async (d: Omit<SupervisionRow, "id">): Promise<string | null> => {
+  const addObservation = async (d: Omit<SupervisionRow, "id" | "isActive">): Promise<string | null> => {
     if (!orgId || !userId) return "Not signed in";
     const { error: err } = await supabase.from("department_supervisions").insert({
       org_id: orgId,

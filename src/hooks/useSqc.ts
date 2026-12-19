@@ -181,7 +181,6 @@ export function useSqc() {
           qualityRating: r.quality_rating,
           remarks: r.remarks,
           isActive: (r as { is_active?: boolean }).is_active !== false,
-          isActive: (r as { is_active?: boolean }).is_active !== false,
           createdAt: r.created_at,
         })),
       );
@@ -201,6 +200,7 @@ export function useSqc() {
           status: r.status,
           resolutionNote: r.resolution_note,
           resolvedAt: r.resolved_at,
+          isActive: (r as { is_active?: boolean }).is_active !== false,
           createdAt: r.created_at,
         })),
       );
