@@ -29,6 +29,18 @@ export default function StudentFormModal({ open, mode, draft, onDraft, classes, 
 
   const fields = (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <PlanField label={tx("कक्षा *", "Class *")}>
+        <select className={INPUT} value={draft.classId} onChange={(e) => set({ classId: e.target.value, sectionId: "" })}>
+          <option value="">{tx("कक्षा छान्नुहोस्", "Select class")}</option>
+          {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      </PlanField>
+      <PlanField label={tx("सेक्सन (वैकल्पिक)", "Section (optional)")}>
+        <select className={INPUT} value={draft.sectionId} disabled={!draft.classId} onChange={(e) => set({ sectionId: e.target.value })}>
+          <option value="">{tx("सेक्सन छान्नुहोस्", "Select section")}</option>
+          {secOpts.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+      </PlanField>
       <div className="sm:col-span-2">
         <PlanField label={tx("पूरा नाम *", "Full name *")}>
           <input className={INPUT} value={draft.name} aria-invalid={!!errors.name} onChange={(e) => set({ name: e.target.value })} />
@@ -55,21 +67,9 @@ export default function StudentFormModal({ open, mode, draft, onDraft, classes, 
         <input className={INPUT} inputMode="tel" value={draft.guardianPhone} onChange={(e) => set({ guardianPhone: e.target.value })} />
         <FieldError code={errors.guardianPhone} />
       </PlanField>
-      <PlanField label={tx("कक्षा", "Class")}>
-        <select className={INPUT} value={draft.classId} onChange={(e) => set({ classId: e.target.value, sectionId: "" })}>
-          <option value="">{tx("कक्षा छान्नुहोस्", "Select class")}</option>
-          {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-      </PlanField>
-      <PlanField label={tx("सेक्सन (वैकल्पिक)", "Section (optional)")}>
-        <select className={INPUT} value={draft.sectionId} disabled={!draft.classId} onChange={(e) => set({ sectionId: e.target.value })}>
-          <option value="">{tx("सेक्सन छान्नुहोस्", "Select section")}</option>
-          {secOpts.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>
-      </PlanField>
-      <label className="flex min-h-[44px] items-center gap-2.5 text-sm text-slate-700 sm:col-span-2">
+      <label className="flex min-h-[44px] items-center gap-2.5 text-sm font-medium text-slate-700 sm:col-span-2">
         <input type="checkbox" className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand-ring" checked={draft.loginRequested} onChange={(e) => set({ loginRequested: e.target.checked })} />
-        {tx("लगइन माग गरिएको (यो विद्यार्थीलाई लगइन दिने)", "Login requested (give this student a login)")}
+        {tx("लगइन दिने (सेभ गरेपछि ID र student@1234 पासवर्ड सहित खाता बन्छ)", "Give login (creates account on Save with Student ID & student@1234)")}
       </label>
     </div>
   );

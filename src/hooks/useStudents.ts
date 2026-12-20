@@ -3,7 +3,7 @@ import { supabase } from "../lib/supabase";
 import { useAuthStore } from "../lib/store";
 import { asRows, writeOp } from "../lib/crud";
 import { parseStudentFile, type ImportRow } from "../lib/studentsExcel";
-import { STUDENT_DEFAULT_PASSWORD, studentEmailOf } from "../lib/studentAuth";
+import { buildStudentCodePrefix, STUDENT_DEFAULT_PASSWORD, studentEmailOf } from "../lib/studentAuth";
 import { type ClassLite, type SectionLite, type StudentDraft, type StudentRow, type YearLite } from "../components/students/studentTypes";
 
 /** विद्यार्थी डाटा logic: लोड, थप्ने, सम्पादन, SQC, लगइन माग, सक्रिय/निष्क्रिय, मेटाउने, Excel import.
@@ -91,16 +91,49 @@ export function useStudents() {
     void refresh();
   }, [refresh]);
 
-  const nextCode = async (): Promise<string> => {
-    const { data } = await supabase.from("students").select("student_code").eq("org_id", orgId ?? "");
-    const max = asRows<{ student_code: string }>(data).reduce((m, r) => Math.max(m, Number(r.student_code.replace(/\D/g, "")) || 0), 0);
-    return `ST${String(max + 1).padStart(5, "0")}`;
+  const nextCodeForClass = async (classId: string): Promise<string> => {
+    const cls = classes.find((c) => c.id === classId);
+    const yr = years.find((y) => y.id === (cls?.academic_year_id ?? activeYearId));
+    const prefix = buildStudentCodePrefix(yr?.name ?? "", cls?.name ?? "");
+    const { data } = await supabase
+      .from("students")
+      .select("student_code")
+      .eq("org_id", orgId ?? "")
+      .ilike("student_code", `${prefix}%`);
+    const max = asRows<{ student_code: string }>(data).reduce((m, r) => {
+      const code = r.student_code.toLowerCase();
+      if (!code.startsWith(prefix)) return m;
+      const tail = code.slice(prefix.length);
+      const num = /^\d+$/.test(tail) ? Number(tail) : 0;
+      return Math.max(m, num);
+    }, 0);
+    return `${prefix}${String(max + 1).padStart(4, "0")}`;
+  };
+
+  const provisionLoginById = async (studentId: string, code: string, name: string, phone: string): Promise<string | null> => {
+    if (!orgId) return "no campus";
+    const { data, error: fnErr } = await supabase.functions.invoke("create-user", {
+      body: {
+        email: studentEmailOf(code),
+        full_name: name,
+        phone: phone || undefined,
+        role: "student",
+        org_id: orgId,
+        password: STUDENT_DEFAULT_PASSWORD,
+      },
+    });
+    if (fnErr) return fnErr.message;
+    const res = data as { ok?: boolean; user_id?: string; error?: string } | null;
+    if (!res?.ok || !res.user_id) return res?.error || "Could not create login";
+    const upd = await supabase.from("students").update({ user_id: res.user_id, login_requested: true }).eq("id", studentId);
+    if (upd.error) return upd.error.message;
+    return null;
   };
 
   const addStudent = async (d: StudentDraft): Promise<string | null> => {
     if (!orgId) return "no campus";
     if (!d.name.trim()) return "name";
-    const code = await nextCode();
+    const code = await nextCodeForClass(d.classId);
     const ins = await supabase
       .from("students")
       .insert({
@@ -112,9 +145,21 @@ export function useStudents() {
       .single();
     if (ins.error) return ins.error.message;
     const sid = (ins.data as { id: string }).id;
-    if (d.sectionId) {
-      const link = await supabase.from("section_students").insert({ section_id: d.sectionId, student_id: sid });
+    let targetSectionId = d.sectionId;
+    if (!targetSectionId && d.classId) {
+      const secs = sections.filter((s) => s.class_id === d.classId);
+      if (secs.length === 1) targetSectionId = secs[0].id;
+    }
+    if (targetSectionId) {
+      const link = await supabase.from("section_students").insert({ section_id: targetSectionId, student_id: sid });
       if (link.error) return link.error.message;
+    }
+    if (d.loginRequested) {
+      const lErr = await provisionLoginById(sid, code, d.name.trim(), d.phone.trim());
+      if (lErr) {
+        await refresh();
+        return `Student ${code} saved, but login creation failed: ${lErr}`;
+      }
     }
     await refresh();
     return null;
@@ -144,6 +189,10 @@ export function useStudents() {
           const ins = await supabase.from("section_students").insert({ section_id: targetSectionId, student_id: id });
           if (ins.error) return ins;
         }
+      }
+      if (d.loginRequested && existing && !existing.hasLogin) {
+        const lErr = await provisionLoginById(id, existing.code, d.name.trim(), d.phone.trim());
+        if (lErr) return { error: { message: lErr } };
       }
       return upd;
     }, okMsg);
