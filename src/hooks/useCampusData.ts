@@ -16,6 +16,7 @@ export interface ProgramRow {
   id: string;
   name: string;
   name_en: string | null;
+  full_name?: string | null;
   department_id: string;
 }
 
@@ -39,6 +40,10 @@ export interface SubjectRow {
   name_en: string | null;
   code: string | null;
   department_id: string;
+  program_id?: string | null;
+  class_id?: string | null;
+  theory_full_marks?: number | null;
+  practical_full_marks?: number | null;
 }
 
 export interface TeacherRow {
@@ -122,16 +127,26 @@ export function useDepartments(orgId: string | null): ListState<DepartmentRow> {
 }
 
 export function usePrograms(departmentId: string | null): ListState<ProgramRow> {
-  return useList<ProgramRow>(!!departmentId, [departmentId], () =>
-    rowsOf<ProgramRow>(
-      supabase
-        .from("programs")
-        .select("id,name,name_en,department_id")
-        .eq("department_id", departmentId ?? "")
-        .is("archived_at", null)
-        .order("name")
-    )
-  );
+  return useList<ProgramRow>(!!departmentId, [departmentId], async () => {
+    const res = await supabase
+      .from("programs")
+      .select("id,name,name_en,full_name,department_id")
+      .eq("department_id", departmentId ?? "")
+      .is("archived_at", null)
+      .order("name");
+    if (res.error && /column .* does not exist/i.test(res.error.message)) {
+      return rowsOf<ProgramRow>(
+        supabase
+          .from("programs")
+          .select("id,name,name_en,department_id")
+          .eq("department_id", departmentId ?? "")
+          .is("archived_at", null)
+          .order("name")
+      );
+    }
+    if (res.error) throw new Error(res.error.message);
+    return ((res.data ?? []) as unknown) as ProgramRow[];
+  });
 }
 
 export function useClasses(programId: string | null, academicYearId: string | null): ListState<ClassRow> {
@@ -165,16 +180,75 @@ export function useSections(classId: string | null): ListState<SectionRow> {
 /* Subject & teacher helpers                                           */
 /* ------------------------------------------------------------------ */
 
-export function useSubjects(departmentId: string | null): ListState<SubjectRow> {
-  return useList<SubjectRow>(!!departmentId, [departmentId], () =>
-    rowsOf<SubjectRow>(
-      supabase
+/**
+ * छानिएको कक्षा (वा सोही नामका अघिल्ला वर्षका कक्षा) का विषय मात्र फर्काउँछ।
+ * classId नछानिएको भए खाली सूची फर्काउँछ ताकि अन्य कक्षाका विषय नमिसाऊन्।
+ */
+export function useSubjects(
+  departmentId: string | null,
+  programId?: string | null,
+  classId?: string | null,
+  className?: string | null
+): ListState<SubjectRow> {
+  return useList<SubjectRow>(
+    !!departmentId && !!classId,
+    [departmentId, programId ?? "", classId ?? "", className ?? ""],
+    async () => {
+      if (!departmentId || !classId) return [];
+
+      // 1. सोही कार्यक्रममा यही कक्षा नाम भएका सबै वर्षका class ID हरू पत्ता लगाउने
+      let matchingClassIds = [classId];
+      if (programId && className) {
+        const sibRes = await supabase
+          .from("classes")
+          .select("id")
+          .eq("program_id", programId)
+          .eq("name", className);
+        if (!sibRes.error && sibRes.data) {
+          const ids = ((sibRes.data as unknown) as { id: string }[]).map((x) => x.id);
+          if (ids.length > 0) matchingClassIds = Array.from(new Set([classId, ...ids]));
+        }
+      }
+
+      // 2. ती कक्षाहरूमा पहिले जोडिएका subject_id हरू लिने
+      const csRes = await supabase
+        .from("class_subjects")
+        .select("subject_id")
+        .in("class_id", matchingClassIds);
+      const linkedSubjectIds = new Set<string>(
+        !csRes.error && csRes.data
+          ? ((csRes.data as unknown) as { subject_id: string }[]).map((x) => x.subject_id)
+          : []
+      );
+
+      // 3. विभागका विषयहरू लोड गरी केवल यही कक्षामा जोडिएका वा यही class_id मा बनेका विषय फिल्टर गर्ने
+      let subRows: SubjectRow[] = [];
+      const extRes = await supabase
         .from("subjects")
-        .select("id,name,name_en,code,department_id")
-        .eq("department_id", departmentId ?? "")
+        .select("id,name,name_en,code,department_id,program_id,class_id,theory_full_marks,practical_full_marks")
+        .eq("department_id", departmentId)
         .is("archived_at", null)
-        .order("name")
-    )
+        .order("name");
+      if (extRes.error && /column .* does not exist/i.test(extRes.error.message)) {
+        subRows = await rowsOf<SubjectRow>(
+          supabase
+            .from("subjects")
+            .select("id,name,name_en,code,department_id")
+            .eq("department_id", departmentId)
+            .is("archived_at", null)
+            .order("name")
+        );
+      } else if (extRes.error) {
+        throw new Error(extRes.error.message);
+      } else {
+        subRows = ((extRes.data ?? []) as unknown) as SubjectRow[];
+      }
+
+      const matchingClassIdSet = new Set(matchingClassIds);
+      return subRows.filter(
+        (s) => linkedSubjectIds.has(s.id) || (s.class_id && matchingClassIdSet.has(s.class_id))
+      );
+    }
   );
 }
 
@@ -187,7 +261,7 @@ export function useTeachers(orgId: string | null, departmentId: string | null): 
         .select("user_id")
         .eq("org_id", orgId ?? "")
         .eq("department_id", departmentId ?? "")
-        .eq("role", "teacher")
+        .in("role", ["teacher", "department_head"])
         .eq("is_active", true)
     );
     const ids = [...new Set(memberships.map((m) => m.user_id))];

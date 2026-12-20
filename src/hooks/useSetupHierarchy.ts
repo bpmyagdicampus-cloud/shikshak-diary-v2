@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "../lib/supabase";
 import { useAuthStore } from "../lib/store";
@@ -27,10 +27,14 @@ export interface SetupHierarchyValues {
   sectionId: string;
   /** मौजुदा विषय छनोट गर्दा */
   subjectId: string;
-  /** नयाँ विषय बनाउँदा (भरिएमा subjectId लाई पन्छाउँछ) */
-  newSubjectName: string;
+  /** नयाँ विषयको अंग्रेजी नाम (मुख्य / डिफल्ट) */
   newSubjectNameEn: string;
+  /** नयाँ विषयको नेपाली नाम (वैकल्पिक) */
+  newSubjectNameNe: string;
   newSubjectCode: string;
+  /** पूर्णाङ्क (वैकल्पिक — पछि नतिजा खण्डमा प्रयोग हुने) */
+  theoryFullMarks: string;
+  practicalFullMarks: string;
   teacherId: string;
   totalLh: number;
 }
@@ -44,10 +48,21 @@ export interface SetupHierarchyResult {
   setClass: (id: string) => void;
   setSection: (id: string) => void;
   setSubject: (id: string) => void;
-  setField: <K extends "newSubjectName" | "newSubjectNameEn" | "newSubjectCode" | "teacherId" | "totalLh">(
+  setField: <
+    K extends
+      | "newSubjectNameEn"
+      | "newSubjectNameNe"
+      | "newSubjectCode"
+      | "theoryFullMarks"
+      | "practicalFullMarks"
+      | "teacherId"
+      | "totalLh"
+  >(
     key: K,
     value: SetupHierarchyValues[K]
   ) => void;
+  resetForm: () => void;
+  hydrateValues: (v: SetupHierarchyValues) => void;
   departments: ListState<DepartmentRow>;
   programs: ListState<ProgramRow>;
   classes: ListState<ClassRow>;
@@ -58,18 +73,27 @@ export interface SetupHierarchyResult {
   submit: () => Promise<boolean>;
 }
 
-const EMPTY: SetupHierarchyValues = {
+export const EMPTY_SETUP_VALUES: SetupHierarchyValues = {
   departmentId: "",
   programId: "",
   classId: "",
   sectionId: "",
   subjectId: "",
-  newSubjectName: "",
   newSubjectNameEn: "",
+  newSubjectNameNe: "",
   newSubjectCode: "",
+  theoryFullMarks: "",
+  practicalFullMarks: "",
   teacherId: "",
   totalLh: 0,
 };
+
+function parseOptionalNumber(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const num = Number(trimmed);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+}
 
 /** सक्रिय क्याम्पसको सक्रिय शैक्षिक वर्ष */
 function useActiveAcademicYear(orgId: string | null): string | null {
@@ -107,44 +131,84 @@ function useActiveAcademicYear(orgId: string | null): string | null {
 
 /**
  * Setup form को सम्पूर्ण logic: dependent dropdowns, loading/empty states, र submit।
- * UI component ले यसको परिणाम मात्र देखाउँछ।
  */
 export function useSetupHierarchy(): SetupHierarchyResult {
   const { tx } = useT();
   const orgId = useAuthStore((s) => s.currentCampusId);
   const academicYearId = useActiveAcademicYear(orgId);
-  const [values, setValues] = useState<SetupHierarchyValues>(EMPTY);
+  const [values, setValues] = useState<SetupHierarchyValues>(EMPTY_SETUP_VALUES);
   const [submitting, setSubmitting] = useState(false);
 
   const departments = useDepartments(orgId);
   const programs = usePrograms(values.departmentId || null);
   const classes = useClasses(values.programId || null, academicYearId);
   const sections = useSections(values.classId || null);
-  const subjects = useSubjects(values.departmentId || null);
+
+  const selectedClassName = useMemo(
+    () => classes.items.find((c) => c.id === values.classId)?.name ?? null,
+    [classes.items, values.classId]
+  );
+
+  // छानिएको विभाग, कार्यक्रम र कक्षा भित्रका मात्र मौजुदा विषय
+  const subjects = useSubjects(
+    values.departmentId || null,
+    values.programId || null,
+    values.classId || null,
+    selectedClassName
+  );
   const teachers = useTeachers(orgId, values.departmentId || null);
 
-  // माथिल्लो level बदलिँदा तल्लो सबै चयन रिसेट (गलत जोडी रोक्न)
   const setDepartment = useCallback((id: string) => {
     setValues((v) => ({ ...v, departmentId: id, programId: "", classId: "", sectionId: "", subjectId: "", teacherId: "" }));
   }, []);
   const setProgram = useCallback((id: string) => {
-    setValues((v) => ({ ...v, programId: id, classId: "", sectionId: "" }));
+    setValues((v) => ({ ...v, programId: id, classId: "", sectionId: "", subjectId: "" }));
   }, []);
   const setClass = useCallback((id: string) => {
-    setValues((v) => ({ ...v, classId: id, sectionId: "" }));
+    setValues((v) => ({ ...v, classId: id, sectionId: "", subjectId: "" }));
   }, []);
   const setSection = useCallback((id: string) => {
     setValues((v) => ({ ...v, sectionId: id }));
   }, []);
   const setSubject = useCallback((id: string) => {
-    setValues((v) => ({ ...v, subjectId: id, newSubjectName: "", newSubjectNameEn: "", newSubjectCode: "" }));
-  }, []);
+    const picked = subjects.items.find((s) => s.id === id);
+    setValues((v) => ({
+      ...v,
+      subjectId: id,
+      newSubjectNameEn: "",
+      newSubjectNameNe: "",
+      newSubjectCode: "",
+      theoryFullMarks: picked?.theory_full_marks != null ? String(picked.theory_full_marks) : v.theoryFullMarks,
+      practicalFullMarks: picked?.practical_full_marks != null ? String(picked.practical_full_marks) : v.practicalFullMarks,
+    }));
+  }, [subjects.items]);
+
   const setField = useCallback(
-    <K extends "newSubjectName" | "newSubjectNameEn" | "newSubjectCode" | "teacherId" | "totalLh">(key: K, value: SetupHierarchyValues[K]) => {
+    <
+      K extends
+        | "newSubjectNameEn"
+        | "newSubjectNameNe"
+        | "newSubjectCode"
+        | "theoryFullMarks"
+        | "practicalFullMarks"
+        | "teacherId"
+        | "totalLh"
+    >(
+      key: K,
+      value: SetupHierarchyValues[K]
+    ) => {
       setValues((v) => ({ ...v, [key]: value }));
     },
     []
   );
+
+  const resetForm = useCallback(() => {
+    setValues(EMPTY_SETUP_VALUES);
+  }, []);
+
+  const hydrateValues = useCallback((v: SetupHierarchyValues) => {
+    setValues(v);
+  }, []);
 
   /** Validation + DB writes (नयाँ विषय बनाउने → class_subjects मा जोड्ने) */
   const submit = useCallback(async (): Promise<boolean> => {
@@ -156,7 +220,9 @@ export function useSetupHierarchy(): SetupHierarchyResult {
       toast.error(tx("विभाग र कक्षा छनोट गर्नुहोस्", "Select department and class"));
       return false;
     }
-    const creatingNew = values.newSubjectName.trim().length > 0;
+    const enName = values.newSubjectNameEn.trim();
+    const neName = values.newSubjectNameNe.trim();
+    const creatingNew = enName.length > 0 || neName.length > 0;
     if (!creatingNew && !values.subjectId) {
       toast.error(tx("विषय छनोट गर्नुहोस् वा नयाँ नाम लेख्नुहोस्", "Select or enter a subject"));
       return false;
@@ -166,36 +232,70 @@ export function useSetupHierarchy(): SetupHierarchyResult {
       return false;
     }
 
+    const theoryFm = parseOptionalNumber(values.theoryFullMarks);
+    const practicalFm = parseOptionalNumber(values.practicalFullMarks);
+
     setSubmitting(true);
     try {
       let subjectId = values.subjectId;
 
       if (creatingNew) {
-        const { data, error } = await supabase
-          .from("subjects")
-          .insert({
-            org_id: orgId,
-            department_id: values.departmentId,
-            name: values.newSubjectName.trim(),
-            name_en: values.newSubjectNameEn.trim() || null,
-            code: values.newSubjectCode.trim() || null,
-          })
-          .select("id")
-          .single();
-        if (error) throw new Error(error.message);
-        subjectId = (data as { id: string }).id;
+        // अंग्रेजी नाम डिफल्ट; नेपाली नाम वैकल्पिक
+        const primaryName = neName || enName;
+        const englishName = enName || null;
+        const baseSub = {
+          org_id: orgId,
+          department_id: values.departmentId,
+          name: primaryName,
+          name_en: englishName,
+          code: values.newSubjectCode.trim() || null,
+        };
+        const extSub = {
+          ...baseSub,
+          program_id: values.programId || null,
+          class_id: values.classId || null,
+          theory_full_marks: theoryFm,
+          practical_full_marks: practicalFm,
+        };
+
+        let ins = await supabase.from("subjects").insert(extSub).select("id").single();
+        if (ins.error && /column .* does not exist/i.test(ins.error.message)) {
+          ins = await supabase.from("subjects").insert(baseSub).select("id").single();
+        }
+        if (ins.error) throw new Error(ins.error.message);
+        subjectId = (ins.data as { id: string }).id;
       }
 
-      const { error: linkErr } = await supabase.from("class_subjects").insert({
+      const baseLink = {
         class_id: values.classId,
         subject_id: subjectId,
         teacher_user_id: values.teacherId || null,
         total_lh: values.totalLh,
-      });
-      if (linkErr) throw new Error(linkErr.message);
+      };
+      const extLink = {
+        ...baseLink,
+        theory_full_marks: theoryFm,
+        practical_full_marks: practicalFm,
+      };
+
+      let linkRes = await supabase.from("class_subjects").insert(extLink);
+      if (linkRes.error && /column .* does not exist/i.test(linkRes.error.message)) {
+        linkRes = await supabase.from("class_subjects").insert(baseLink);
+      }
+      if (linkRes.error) throw new Error(linkRes.error.message);
 
       toast.success(tx("विषय सफलतापूर्वक थपियो", "Subject added"));
-      setValues((v) => ({ ...v, subjectId: "", newSubjectName: "", newSubjectNameEn: "", newSubjectCode: "", teacherId: "", totalLh: 0 }));
+      setValues((v) => ({
+        ...v,
+        subjectId: "",
+        newSubjectNameEn: "",
+        newSubjectNameNe: "",
+        newSubjectCode: "",
+        theoryFullMarks: "",
+        practicalFullMarks: "",
+        teacherId: "",
+        totalLh: 0,
+      }));
       return true;
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unknown error";
@@ -216,6 +316,8 @@ export function useSetupHierarchy(): SetupHierarchyResult {
     setSection,
     setSubject,
     setField,
+    resetForm,
+    hydrateValues,
     departments,
     programs,
     classes,

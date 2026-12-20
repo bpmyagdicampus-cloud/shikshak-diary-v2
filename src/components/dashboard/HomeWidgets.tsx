@@ -1,4 +1,4 @@
-import { CalendarDays, School, Clock, BookOpenCheck, Phone, Mail, Globe, Sun, Sunset, Moon, Sparkles, Cloud, CloudRain, CloudLightning, CloudFog, MapPin } from "lucide-react";
+import { CalendarDays, School, Clock, BookOpenCheck, Phone, Mail, Globe, Sun, Sunset, Moon, Sparkles, Cloud, CloudRain, CloudLightning, CloudFog, MapPin, User } from "lucide-react";
 import { useT } from "../../lib/i18n";
 import { displayDate, toNepaliDigits } from "../../lib/dates";
 import { useAuthStore } from "../../lib/store";
@@ -56,6 +56,7 @@ function WeatherIcon({ code }: { code: number }) {
 
 export function CampusCard({
   info,
+  userName,
   greeting,
   dateBs,
   dateAd,
@@ -63,6 +64,7 @@ export function CampusCard({
   weather = null,
 }: {
   info: CampusInfo | null;
+  userName?: string;
   greeting: string;
   dateBs: string;
   dateAd?: string;
@@ -81,13 +83,24 @@ export function CampusCard({
       <div className={`h-1.5 bg-gradient-to-r ${sky.topBar}`} />
       <div className="flex flex-col gap-5 p-5 sm:flex-row sm:items-center sm:p-6">
         <div className="flex min-w-0 flex-1 items-center gap-4">
-          {info?.logoUrl ? (
-            <img src={info.logoUrl} alt="" className="h-20 w-20 shrink-0 rounded-xl border border-indigo-200/70 bg-white object-contain p-1 dark:border-indigo-500/30" />
-          ) : (
-            <span className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-300">
-              <School className="h-9 w-9" aria-hidden="true" />
-            </span>
-          )}
+          <div className="flex shrink-0 flex-col items-center gap-1.5">
+            {info?.logoUrl ? (
+              <img src={info.logoUrl} alt="" className="h-20 w-20 shrink-0 rounded-xl border border-indigo-200/70 bg-white object-contain p-1 dark:border-indigo-500/30" />
+            ) : (
+              <span className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-300">
+                <School className="h-9 w-9" aria-hidden="true" />
+              </span>
+            )}
+            {userName && (
+              <span
+                title={userName}
+                className="inline-flex max-w-[7.5rem] items-center gap-1 rounded-full border border-indigo-200/80 bg-indigo-50/90 px-2.5 py-0.5 text-[11px] font-semibold tracking-tight text-indigo-700 shadow-2xs dark:border-indigo-500/40 dark:bg-indigo-950/70 dark:text-indigo-200"
+              >
+                <User className="h-3 w-3 shrink-0 text-indigo-500 dark:text-indigo-400" aria-hidden="true" />
+                <span className="truncate">{userName}</span>
+              </span>
+            )}
+          </div>
           <div className="min-w-0">
             <h1 className="truncate text-xl font-bold leading-tight sm:text-2xl">{name || tx("क्याम्पस", "Campus")}</h1>
             {address && <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{address}</p>}
