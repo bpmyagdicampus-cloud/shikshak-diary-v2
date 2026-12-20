@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   Plus,
@@ -16,6 +16,7 @@ import {
   BookOpen,
   Copy,
   Sparkles,
+  MoreVertical,
 } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import { supabase } from "../lib/supabase";
@@ -29,7 +30,6 @@ import { useCalendarSummary } from "../hooks/useCalendarSummary";
 import { useMyClassSubjectsForPlan, usePlanning, type LessonDraft, type LessonRow, type PlanStatus, type UnitDraft, type UnitRow } from "../hooks/usePlanning";
 import RecordModal from "../components/common/RecordModal";
 import { type PlanTab } from "../components/plans/PlanFilters";
-import PlanSummaryCards from "../components/plans/PlanSummaryCards";
 import PlanCardMobile from "../components/plans/PlanCardMobile";
 import PlanStatusBadge from "../components/plans/PlanStatusBadge";
 import { UnitFormFields, LessonFormFields } from "../components/plans/PlanFormFields";
@@ -87,6 +87,8 @@ interface OrgBilingual {
   name_en: string | null;
   address: string | null;
   address_en?: string | null;
+  affiliated?: string | null;
+  affiliated_en?: string | null;
 }
 
 export default function Plans() {
@@ -96,13 +98,17 @@ export default function Plans() {
   const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
   const isAdminOrHod = can.campusAdmin || can.deptHead;
 
-  // भाषा चयनअनुसार क्याम्पसको नाम र ठेगाना
+  // भाषा चयनअनुसार क्याम्पसको नाम, ठेगाना र संलग्नता
   const [org, setOrg] = useState<OrgBilingual | null>(null);
   useEffect(() => {
     if (!orgId) return;
     (async () => {
-      const res = await supabase.from("organizations").select("name,name_en,address,address_en").eq("id", orgId).maybeSingle();
-      if (res.error && /address_en/i.test(res.error.message)) {
+      const res = await supabase
+        .from("organizations")
+        .select("name,name_en,address,address_en,affiliated,affiliated_en")
+        .eq("id", orgId)
+        .maybeSingle();
+      if (res.error && /(address_en|affiliated)/i.test(res.error.message)) {
         const fb = await supabase.from("organizations").select("name,name_en,address").eq("id", orgId).maybeSingle();
         setOrg((fb.data as OrgBilingual | null) ?? null);
       } else {
@@ -113,18 +119,14 @@ export default function Plans() {
 
   const campusName = org ? pick(org.name, org.name_en) : "";
   const campusAddress = org ? pick(org.address ?? "", org.address_en ?? null) : "";
+  const campusAffiliated = org ? pick(org.affiliated ?? "", org.affiliated_en ?? null) : "";
 
   const mine = useMyClassSubjectsForPlan(isAdminOrHod);
   const cal = useCalendarSummary();
 
   const [params] = useSearchParams();
   const initialTab = params.get("tab");
-  const [tab, setTab] = useState<PlanTab>(initialTab === "lessons" || initialTab === "blended" || initialTab === "approve" ? initialTab : "units");
-
-  useEffect(() => {
-    const t = params.get("tab");
-    if (t === "units" || t === "lessons" || t === "blended" || t === "approve") setTab(t);
-  }, [params]);
+  const [tab] = useState<PlanTab>(initialTab === "lessons" || initialTab === "blended" || initialTab === "approve" ? initialTab : "units");
 
   // Admin को लागि Department -> Program -> Subject फिल्टर; Teacher का लागि सिधै विषय (Faculty/Program स्वतः)
   const [deptFilter, setDeptFilter] = useState("");
@@ -134,6 +136,26 @@ export default function Plans() {
   const [showCalSide, setShowCalSide] = useState(false);
   const [excelOpen, setExcelOpen] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
+  const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
+  const actionsMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!actionsMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (actionsMenuRef.current && !actionsMenuRef.current.contains(e.target as Node)) {
+        setActionsMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setActionsMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [actionsMenuOpen]);
 
   const deptOptions = useMemo(() => {
     const map = new Map<string, string>();
@@ -506,79 +528,32 @@ export default function Plans() {
 
   return (
     <div className="space-y-5">
-      {/* Header: बाहिर Print / Word / Excel अप्सन नराख्ने — केवल View Annual Plan, Upload Excel, Submit, र + New */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      {/* Header: माथि केवल + Add बटन र छेउमा सानो तीन थोप्ला (View, Upload, Copy, Auto-Fill, Submit) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="page-title flex items-center gap-2">
             <BookOpen className="h-6 w-6 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
-            {tx("शिक्षण योजना", "Teaching Plans")}
+            {tab === "units"
+              ? tx("वार्षिक / एकाइ योजना", "Annual / Unit Plan")
+              : tab === "lessons"
+                ? tx("दैनिक पाठ योजना", "Daily Lesson Plan")
+                : tab === "blended"
+                  ? tx("ब्लेन्डेड पाठ योजना", "Blended Lesson Plan")
+                  : tx("योजना स्वीकृति", "Plan Approvals")}
           </h1>
-          <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
-            {tx("वार्षिक/एकाइ, दैनिक र ब्लेन्डेड शिक्षण योजना तयार, अपलोड र स्वीकृति व्यवस्थापन गर्नुहोस्।", "Create, upload, submit, and approve annual/unit, daily, and blended teaching plans.")}
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            {tab === "units"
+              ? tx("विषय छान्नुहोस् र एकाइ योजना भर्नुहोस्। अन्य अप्सनहरू दायाँको तीन थोप्लामा छन्।", "Select a subject and manage unit plans. Extra actions are in the menu beside Add.")
+              : tab === "lessons"
+                ? tx("दैनिक कक्षाको पाठ योजना तयार र व्यवस्थापन गर्नुहोस्।", "Prepare and manage daily lesson plans.")
+                : tab === "blended"
+                  ? tx("अनलाइन र कक्षाकोठा मिश्रित (Blended) शिक्षण योजना व्यवस्थापन गर्नुहोस्।", "Manage online and classroom blended lesson plans.")
+                  : tx("शिक्षकहरूले पेस गरेका योजनाहरू समीक्षा र स्वीकृत गर्नुहोस्।", "Review and approve submitted teaching plans.")}
           </p>
         </div>
 
         {csId && (tab === "units" || tab === "lessons") && (
-          <div className="flex flex-wrap items-center gap-2">
-            {tab === "units" && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setAnnualOpen(true)}
-                  disabled={plan.units.length === 0}
-                  className="btn-ghost inline-flex items-center gap-1.5 border border-indigo-200 dark:border-indigo-500/40"
-                >
-                  <Eye className="h-4 w-4 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
-                  {tx("वार्षिक योजना हेर्नुहोस्", "View Annual Plan")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setExcelOpen(true)}
-                  className="btn-ghost inline-flex items-center gap-1.5 border border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-700/60 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
-                >
-                  <Upload className="h-4 w-4" aria-hidden="true" />
-                  {tx("Excel अपलोड", "Upload Excel")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCopyOpen(true)}
-                  className="btn-ghost inline-flex items-center gap-1.5 border border-violet-200 text-violet-700 hover:bg-violet-50 dark:border-violet-700/60 dark:text-violet-300 dark:hover:bg-violet-950/40"
-                >
-                  <Copy className="h-4 w-4" aria-hidden="true" />
-                  {tx("अघिल्लो वर्षबाट सार्नुहोस्", "Copy Prev. Year")}
-                </button>
-                {draftUnitsCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void run(
-                        () => autoScheduleAllDrafts(),
-                        tx("क्यालेन्डर अनुसार सबै एकाइको मिति स्वतः मिलाइयो", "Auto-filled all unit dates from calendar")
-                      )
-                    }
-                    className="btn-ghost inline-flex items-center gap-1.5 border border-sky-200 text-sky-700 hover:bg-sky-50 dark:border-sky-700/60 dark:text-sky-300 dark:hover:bg-sky-950/40"
-                  >
-                    <Sparkles className="h-4 w-4" aria-hidden="true" />
-                    {tx("क्यालेन्डर अनुसार मिति भर्नुहोस्", "Auto-Fill Dates")}
-                  </button>
-                )}
-                {draftUnitsCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void run(
-                        () => plan.submitAllDraftUnits(),
-                        tx("वार्षिक योजना स्वीकृतिका लागि पेस गरियो", "Annual plan submitted for approval")
-                      )
-                    }
-                    className="btn-ghost inline-flex items-center gap-1.5 border border-amber-300 bg-amber-50/70 text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
-                  >
-                    <Send className="h-4 w-4" aria-hidden="true" />
-                    {tx(`स्वीकृतिका लागि पेस (${draftUnitsCount})`, `Submit Plan (${draftUnitsCount})`)}
-                  </button>
-                )}
-              </>
-            )}
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() =>
@@ -589,33 +564,105 @@ export default function Plans() {
               className="btn inline-flex items-center gap-1.5"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
-              {tab === "lessons" ? tx("नयाँ पाठ योजना", "New Lesson Plan") : tx("नयाँ एकाइ थप्नुहोस्", "Add Unit")}
+              {tab === "lessons" ? tx("नयाँ पाठ योजना", "Add Lesson") : tx("नयाँ एकाइ थप्नुहोस्", "Add New")}
             </button>
+
+            {tab === "units" && (
+              <div ref={actionsMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setActionsMenuOpen((o) => !o)}
+                  aria-label={tx("थप कार्यहरू", "More actions")}
+                  aria-expanded={actionsMenuOpen}
+                  className="btn-ghost inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 p-0 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  <MoreVertical className="h-4 w-4" aria-hidden="true" />
+                </button>
+
+                {actionsMenuOpen && (
+                  <div className="absolute right-0 z-40 mt-1.5 w-60 overflow-hidden rounded-xl border border-slate-200 bg-white py-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                    <button
+                      type="button"
+                      disabled={plan.units.length === 0}
+                      onClick={() => {
+                        setActionsMenuOpen(false);
+                        setAnnualOpen(true);
+                      }}
+                      className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-slate-700 transition-colors hover:bg-indigo-50 hover:text-indigo-700 disabled:cursor-not-allowed disabled:opacity-45 dark:text-slate-200 dark:hover:bg-indigo-950/50 dark:hover:text-indigo-300"
+                    >
+                      <Eye className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+                      {tx("वार्षिक योजना हेर्नुहोस् / प्रिन्ट", "View / Print Annual Plan")}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActionsMenuOpen(false);
+                        setExcelOpen(true);
+                      }}
+                      className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-slate-700 transition-colors hover:bg-emerald-50 hover:text-emerald-700 dark:text-slate-200 dark:hover:bg-emerald-950/40 dark:hover:text-emerald-300"
+                    >
+                      <Upload className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                      {tx("Excel बाट अपलोड", "Upload from Excel")}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActionsMenuOpen(false);
+                        setCopyOpen(true);
+                      }}
+                      className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-slate-700 transition-colors hover:bg-violet-50 hover:text-violet-700 dark:text-slate-200 dark:hover:bg-violet-950/40 dark:hover:text-violet-300"
+                    >
+                      <Copy className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" aria-hidden="true" />
+                      {tx("अघिल्लो वर्षबाट सार्नुहोस्", "Copy Previous Year")}
+                    </button>
+
+                    {draftUnitsCount > 0 && (
+                      <>
+                        <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActionsMenuOpen(false);
+                            void run(
+                              () => autoScheduleAllDrafts(),
+                              tx("क्यालेन्डर अनुसार सबै एकाइको मिति स्वतः मिलाइयो", "Auto-filled all unit dates from calendar")
+                            );
+                          }}
+                          className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-slate-700 transition-colors hover:bg-sky-50 hover:text-sky-700 dark:text-slate-200 dark:hover:bg-sky-950/40 dark:hover:text-sky-300"
+                        >
+                          <Sparkles className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" aria-hidden="true" />
+                          {tx("क्यालेन्डर अनुसार मिति भर्नुहोस्", "Auto-Fill Dates from Calendar")}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActionsMenuOpen(false);
+                            void run(
+                              () => plan.submitAllDraftUnits(),
+                              tx("वार्षिक योजना स्वीकृतिका लागि पेस गरियो", "Annual plan submitted for approval")
+                            );
+                          }}
+                          className="flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40"
+                        >
+                          <span className="inline-flex items-center gap-2.5">
+                            <Send className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                            {tx("स्वीकृतिका लागि पेस", "Submit for Approval")}
+                          </span>
+                          <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">
+                            {draftUnitsCount}
+                          </span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
-      </div>
-
-      {/* Sub-navigation pills */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2 dark:border-slate-700">
-        {(
-          [
-            { k: "units", label: tx("वार्षिक / एकाइ योजना", "Annual / Unit Plan") },
-            { k: "lessons", label: tx("दैनिक पाठ योजना", "Daily Lesson Plan") },
-            { k: "blended", label: tx("ब्लेन्डेड पाठ योजना", "Blended Lesson Plan") },
-            ...(canApprove
-              ? [{ k: "approve", label: `${tx("स्वीकृति", "Approvals")}${pendingItems.length ? ` (${pendingItems.length})` : ""}` }]
-              : []),
-          ] as { k: PlanTab; label: string }[]
-        ).map((t) => (
-          <button
-            key={t.k}
-            type="button"
-            onClick={() => setTab(t.k)}
-            className={tab === t.k ? "btn h-9 px-3.5 text-xs" : "btn-ghost h-9 px-3.5 text-xs"}
-          >
-            {t.label}
-          </button>
-        ))}
       </div>
 
       {mine.error && <p role="alert" className="body-text text-rose-600">{mine.error}</p>}
@@ -717,19 +764,6 @@ export default function Plans() {
             </div>
           )}
         </div>
-      )}
-
-      {/* Summary Cards */}
-      {tab !== "approve" && csId && selected && (
-        <PlanSummaryCards
-          yearName={cal.yearName}
-          netDays={cal.netTeachingDays}
-          workingDays={cal.totalWorkingDays}
-          plannedLh={plan.units.reduce((s, u) => s + u.plannedLh, 0)}
-          totalLh={selected.totalLh}
-          exams={cal.exams.map((e) => ({ title: e.title, startLabel: displayDate(e.startDate, datePref), endLabel: displayDate(e.endDate ?? e.startDate, datePref) }))}
-          vacations={cal.vacations.map((e) => ({ title: e.title, startLabel: displayDate(e.startDate, datePref), endLabel: displayDate(e.endDate ?? e.startDate, datePref) }))}
-        />
       )}
 
       {/* आकर्षक Persisted Entry Workspace (Unit Plan) — Save वा Cancel नगरेसम्म रहिरहन्छ + Side Academic Calendar */}
@@ -995,6 +1029,7 @@ export default function Plans() {
           onClose={() => setAnnualOpen(false)}
           viewContent={
             <AnnualPlanDocument
+              affiliated={campusAffiliated}
               campusName={campusName}
               campusAddress={campusAddress}
               departmentName={selected ? pick(selected.departmentNameNe, selected.departmentNameEn) : ""}

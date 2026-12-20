@@ -30,7 +30,7 @@ interface MenuItem { key: string; ne: string; en: string; icon: IconType; show: 
 /** English मेनु: प्रत्येक शब्दको पहिलो अक्षर ठूलो (Title Case) */
 export const titleCase = (s: string) => s.replace(/\b([a-z])/g, (m) => m.toUpperCase());
 
-const MAX_TABS = 8;
+const MAX_TABS = 12;
 const pathOf = (to: string) => to.split("?")[0];
 
 export default function Shell() {
@@ -124,8 +124,11 @@ export default function Shell() {
   const label = (i: { ne: string; en: string }) => (lang === "ne" ? i.ne : titleCase(i.en));
   const allLeaves: Leaf[] = visible.flatMap((m) => (m.to ? [{ to: m.to, ne: m.ne, en: m.en, icon: m.icon, show: true }] : (m.children ?? []).filter((c) => c.show)));
 
+  const leafFor = (key: string): Leaf | undefined =>
+    allLeaves.find((l) => l.to === key) ?? allLeaves.find((l) => pathOf(l.to) === pathOf(key));
+
   const titleFor = (key: string): string => {
-    const exact = allLeaves.find((l) => l.to === key) ?? allLeaves.find((l) => pathOf(l.to) === pathOf(key));
+    const exact = leafFor(key);
     return exact ? label(exact) : key;
   };
 
@@ -265,16 +268,21 @@ export default function Shell() {
           </div>
         </nav>
 
-        {/* खुला पृष्ठका Tab */}
+        {/* खुला पृष्ठ र सबमेनुका छुट्टाछुट्टै Tab (खोल्न र बन्द गर्न मिल्ने) */}
         <div className="flex items-end gap-1 overflow-x-auto border-t border-slate-200 bg-slate-100 px-3 pt-1.5 no-scrollbar dark:border-slate-800 dark:bg-slate-900" role="tablist" aria-label={tx("खुला पृष्ठ", "Open pages")}>
           {tabs.map((k) => {
             const active = k === currentKey;
+            const leaf = leafFor(k);
+            const TabIcon = leaf?.icon;
             return (
-              <div key={k} className={`group flex shrink-0 items-center gap-1 rounded-t-lg border border-b-0 px-3 py-1.5 text-sm ${active ? "border-slate-200 bg-white font-semibold text-indigo-700 dark:border-slate-700 dark:bg-slate-950 dark:text-indigo-200" : "border-transparent text-slate-600 hover:bg-white/70 dark:text-slate-300 dark:hover:bg-slate-800"}`}>
-                <button type="button" role="tab" aria-selected={active} onClick={() => navigate(k)} className="max-w-[12rem] truncate">{titleFor(k)}</button>
+              <div key={k} className={`group flex shrink-0 items-center gap-1.5 rounded-t-lg border border-b-0 px-3 py-1.5 text-xs sm:text-[13px] transition-colors ${active ? "border-slate-200 bg-white font-semibold text-indigo-700 shadow-xs dark:border-slate-700 dark:bg-slate-950 dark:text-indigo-200" : "border-transparent text-slate-600 hover:bg-white/70 dark:text-slate-300 dark:hover:bg-slate-800"}`}>
+                <button type="button" role="tab" aria-selected={active} onClick={() => navigate(k)} className="inline-flex max-w-[13rem] items-center gap-1.5 truncate">
+                  {TabIcon && <TabIcon className={`h-3.5 w-3.5 shrink-0 ${active ? "text-indigo-600 dark:text-indigo-300" : "text-slate-400"}`} aria-hidden="true" />}
+                  <span className="truncate">{titleFor(k)}</span>
+                </button>
                 {k !== "/" && (
-                  <button type="button" onClick={() => closeTab(k)} aria-label={tx("Tab बन्द गर्नुहोस्", "Close tab")} className="inline-flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-700">
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  <button type="button" onClick={() => closeTab(k)} aria-label={tx("Tab बन्द गर्नुहोस्", "Close tab")} className="inline-flex h-4 w-4 items-center justify-center rounded text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200">
+                    <X className="h-3 w-3" aria-hidden="true" />
                   </button>
                 )}
               </div>
