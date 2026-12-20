@@ -3,6 +3,7 @@ import { supabase } from "../lib/supabase";
 import { useAuthStore } from "../lib/store";
 import { asRows, writeOp } from "../lib/crud";
 import { parseStudentFile, type ImportRow } from "../lib/studentsExcel";
+import { STUDENT_DEFAULT_PASSWORD, studentEmailOf } from "../lib/studentAuth";
 import { type ClassLite, type SectionLite, type StudentDraft, type StudentRow, type YearLite } from "../components/students/studentTypes";
 
 /** विद्यार्थी डाटा logic: लोड, थप्ने, सम्पादन, SQC, लगइन माग, सक्रिय/निष्क्रिय, मेटाउने, Excel import.
@@ -120,14 +121,32 @@ export function useStudents() {
   };
 
   const saveEdit = async (id: string, d: StudentDraft, okMsg: string): Promise<boolean> => {
-    const ok = await writeOp(
-      () =>
-        supabase.from("students").update({
-          full_name: d.name.trim(), roll_no: d.roll.trim() || null, address: d.address.trim(), phone: d.phone.trim(),
-          guardian_name: d.guardianName.trim(), guardian_phone: d.guardianPhone.trim(),
-        }).eq("id", id),
-      okMsg
-    );
+    const ok = await writeOp(async () => {
+      const upd = await supabase.from("students").update({
+        full_name: d.name.trim(), roll_no: d.roll.trim() || null, address: d.address.trim(), phone: d.phone.trim(),
+        guardian_name: d.guardianName.trim(), guardian_phone: d.guardianPhone.trim(), login_requested: d.loginRequested,
+      }).eq("id", id);
+      if (upd.error) return upd;
+
+      // Update section/class assignment if changed
+      let targetSectionId = d.sectionId;
+      if (!targetSectionId && d.classId) {
+        const secs = sections.filter((s) => s.class_id === d.classId);
+        if (secs.length === 1) targetSectionId = secs[0].id;
+      }
+      const existing = rows.find((r) => r.id === id);
+      const prevSectionId = existing?.sectionId ?? "";
+      if (targetSectionId !== prevSectionId) {
+        if (prevSectionId) {
+          await supabase.from("section_students").delete().eq("student_id", id).eq("section_id", prevSectionId);
+        }
+        if (targetSectionId) {
+          const ins = await supabase.from("section_students").insert({ section_id: targetSectionId, student_id: id });
+          if (ins.error) return ins;
+        }
+      }
+      return upd;
+    }, okMsg);
     if (ok) await refresh();
     return ok;
   };
@@ -207,8 +226,36 @@ export function useStudents() {
     return valid.length;
   };
 
+  /** विद्यार्थीको डिफल्ट लगइन अकाउन्ट (ID = student_code, password = student@1234) बनाउने */
+  const createStudentLogin = async (s: StudentRow): Promise<{ ok: boolean; error?: string; password?: string }> => {
+    if (!orgId) return { ok: false, error: "no campus" };
+    const email = studentEmailOf(s.code);
+    const { data, error: fnErr } = await supabase.functions.invoke("create-user", {
+      body: {
+        email,
+        full_name: s.name,
+        phone: s.phone || undefined,
+        role: "student",
+        org_id: orgId,
+        password: STUDENT_DEFAULT_PASSWORD,
+      },
+    });
+    if (fnErr) return { ok: false, error: fnErr.message };
+    const res = data as { ok?: boolean; user_id?: string; error?: string } | null;
+    if (!res?.ok || !res.user_id) return { ok: false, error: res?.error || "Could not create login" };
+
+    const upd = await supabase
+      .from("students")
+      .update({ user_id: res.user_id, login_requested: false })
+      .eq("id", s.id);
+    if (upd.error) return { ok: false, error: upd.error.message };
+
+    await refresh();
+    return { ok: true, password: STUDENT_DEFAULT_PASSWORD };
+  };
+
   return {
     loading, error, years, activeYearId, classes, sections, activeClasses, activeSections, rows,
-    reload: refresh, addStudent, saveEdit, patch, toggleSqc, removeStudent, prepareImport, runImport,
+    reload: refresh, addStudent, saveEdit, patch, toggleSqc, removeStudent, createStudentLogin, prepareImport, runImport,
   };
 }

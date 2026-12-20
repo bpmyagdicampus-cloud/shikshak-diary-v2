@@ -55,22 +55,18 @@ export default function StudentFormModal({ open, mode, draft, onDraft, classes, 
         <input className={INPUT} inputMode="tel" value={draft.guardianPhone} onChange={(e) => set({ guardianPhone: e.target.value })} />
         <FieldError code={errors.guardianPhone} />
       </PlanField>
-      {mode === "add" && (
-        <>
-          <PlanField label={tx("कक्षा", "Class")}>
-            <select className={INPUT} value={draft.classId} onChange={(e) => set({ classId: e.target.value, sectionId: "" })}>
-              <option value="">{tx("कक्षा छान्नुहोस्", "Select class")}</option>
-              {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </PlanField>
-          <PlanField label={tx("सेक्सन (वैकल्पिक)", "Section (optional)")}>
-            <select className={INPUT} value={draft.sectionId} disabled={!draft.classId} onChange={(e) => set({ sectionId: e.target.value })}>
-              <option value="">{tx("सेक्सन छान्नुहोस्", "Select section")}</option>
-              {secOpts.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-          </PlanField>
-        </>
-      )}
+      <PlanField label={tx("कक्षा", "Class")}>
+        <select className={INPUT} value={draft.classId} onChange={(e) => set({ classId: e.target.value, sectionId: "" })}>
+          <option value="">{tx("कक्षा छान्नुहोस्", "Select class")}</option>
+          {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      </PlanField>
+      <PlanField label={tx("सेक्सन (वैकल्पिक)", "Section (optional)")}>
+        <select className={INPUT} value={draft.sectionId} disabled={!draft.classId} onChange={(e) => set({ sectionId: e.target.value })}>
+          <option value="">{tx("सेक्सन छान्नुहोस्", "Select section")}</option>
+          {secOpts.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+      </PlanField>
       <label className="flex min-h-[44px] items-center gap-2.5 text-sm text-slate-700 sm:col-span-2">
         <input type="checkbox" className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand-ring" checked={draft.loginRequested} onChange={(e) => set({ loginRequested: e.target.checked })} />
         {tx("लगइन माग गरिएको (यो विद्यार्थीलाई लगइन दिने)", "Login requested (give this student a login)")}

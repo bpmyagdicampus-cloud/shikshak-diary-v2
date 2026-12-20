@@ -40,7 +40,7 @@ export default function Students() {
 
   const filtered = useMemo(() => applyStudentFilter(s.rows, filter), [s.rows, filter]);
 
-  const edit = (r: StudentRow) => setForm({ mode: "edit", id: r.id, draft: { ...blankDraft(), name: r.name, roll: r.roll, address: r.address, phone: r.phone, guardianName: r.guardianName, guardianPhone: r.guardianPhone } });
+  const edit = (r: StudentRow) => setForm({ mode: "edit", id: r.id, draft: { ...blankDraft(), name: r.name, roll: r.roll, address: r.address, phone: r.phone, guardianName: r.guardianName, guardianPhone: r.guardianPhone, classId: r.classId ?? "", sectionId: r.sectionId ?? "", loginRequested: r.loginRequested } });
 
   const actionsFor = (r: StudentRow): StudentAction[] => {
     const acts: StudentAction[] = [{ key: "view", label: tx("विवरण हेर्नुहोस्", "View details"), onClick: () => setViewRow(r) }];
@@ -60,10 +60,24 @@ export default function Students() {
     });
     acts.push({
       key: "login",
-      label: r.loginRequested ? tx("लगइन माग रद्द", "Cancel login request") : tx("लगइन माग्नुहोस्", "Request login"),
+      label: r.hasLogin
+        ? tx("लगइन सक्रिय छ", "Login active")
+        : tx("लगइन अकाउन्ट बनाउनुहोस्", "Create login account"),
       onClick: () => {
-        void s.patch(r.id, { login_requested: !r.loginRequested }, tx("सेभ भयो", "Saved"));
-        void logAudit({ action: "login_request", entityType: "student", entityId: r.id, summary: `Login ${r.loginRequested ? "request cancelled" : "requested"} for ${r.code}` });
+        if (r.hasLogin) {
+          toast.info(tx(`लगइन ID: ${r.code} (डिफल्ट पासवर्ड: student@1234)`, `Login ID: ${r.code} (Default password: student@1234)`));
+          return;
+        }
+        void (async () => {
+          setBusy(true);
+          const res = await s.createStudentLogin(r);
+          setBusy(false);
+          if (!res.ok) toast.error(res.error || tx("लगइन बनाउन सकिएन।", "Could not create login."));
+          else {
+            toast.success(tx(`लगइन बन्यो · ID: ${r.code} · पासवर्ड: ${res.password}`, `Login created · ID: ${r.code} · Password: ${res.password}`), { duration: 8000 });
+            void logAudit({ action: "login_request", entityType: "student", entityId: r.id, summary: `Student login created for ${r.code}` });
+          }
+        })();
       },
     });
     acts.push({

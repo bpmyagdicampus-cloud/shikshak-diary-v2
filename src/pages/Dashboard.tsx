@@ -17,6 +17,7 @@ import { useLocalWeather, useTeacherCourseSummary, useOpenSqcCount, useActiveLea
 import { CampusCard } from "../components/dashboard/HomeWidgets";
 import TeacherHomeSection from "../components/dashboard/TeacherHomeSection";
 import HomeCalendarSection from "../components/dashboard/HomeCalendarSection";
+import StudentHomeSection from "../components/dashboard/StudentHomeSection";
 
 /** गृहपृष्ठ: अभिवादन र मिति, KPI कार्ड, हालैका डायरी, र आगामी योजना (UI_RULES.md अनुसार) */
 export default function Dashboard() {
@@ -27,6 +28,7 @@ export default function Dashboard() {
   const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
 
   const isStaff = can.campusAdmin || can.deptHead;
+  const isStudentOnly = can.student && !can.teacher && !isStaff;
   const data = useDashboardData(isStaff);
   const reminders = usePendingReminders();
   const userId = useAuthStore((s) => s.session?.user.id ?? null);
@@ -75,6 +77,13 @@ export default function Dashboard() {
         </div>
       )}
 
+      {isStudentOnly ? (
+        <>
+          <StudentHomeSection />
+          <HomeCalendarSection />
+        </>
+      ) : (
+        <>
       <PendingReminders items={reminders.items} loading={reminders.loading} />
 
       <KpiCards
@@ -115,6 +124,8 @@ export default function Dashboard() {
           <UpcomingPlans items={data.upcomingPlans} loading={data.loading} datePref={datePref} onAdd={() => navigate("/plans")} onOpen={() => navigate("/plans")} />
         </section>
       </div>
+        </>
+      )}
     </div>
   );
 }

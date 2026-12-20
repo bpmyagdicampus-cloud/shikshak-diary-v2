@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { supabase } from "../lib/supabase";
 import { useT, type Lang } from "../lib/i18n";
 import { useAuth } from "../lib/auth";
+import { normalizeLoginIdentifier } from "../lib/studentAuth";
 
 const SITE = typeof window !== "undefined" ? window.location.origin : "";
 
@@ -29,7 +30,8 @@ export default function Login() {
     e.preventDefault();
     setBusy(true);
     setErr("");
-    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    const loginEmail = normalizeLoginIdentifier(email);
+    const { error } = await supabase.auth.signInWithPassword({ email: loginEmail, password });
     setBusy(false);
     if (error) setErr(error.message);
   };
@@ -54,8 +56,8 @@ export default function Login() {
 
         <form onSubmit={submit} className="space-y-3">
           <label className="block text-sm">
-            <span className="mb-1 block font-medium">{t("email")}</span>
-            <input className="field" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
+            <span className="mb-1 block font-medium">{tx("इमेल वा विद्यार्थी ID", "Email or Student ID")}</span>
+            <input className="field" type="text" autoComplete="username" placeholder={tx("जस्तै: ST00001 वा email@example.com", "e.g. ST00001 or email@example.com")} required value={email} onChange={(e) => setEmail(e.target.value)} />
           </label>
           <label className="block text-sm">
             <span className="mb-1 block font-medium">{t("password")}</span>
