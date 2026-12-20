@@ -1,68 +1,176 @@
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Plus } from "lucide-react";
+import {
+  Plus,
+  Eye,
+  Upload,
+  Send,
+  CalendarDays,
+  Save,
+  X,
+  CheckCircle2,
+  RotateCcw,
+  Building2,
+  GraduationCap,
+  Search,
+  BookOpen,
+  Copy,
+  Sparkles,
+} from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { useT } from "../lib/i18n";
 import { useAuth } from "../lib/auth";
 import { useAuthStore } from "../lib/store";
 import { asRows } from "../lib/crud";
 import { displayDate } from "../lib/dates";
-import { printOrPdf } from "../lib/exporters";
 import { unitExport, lessonExport, unitToDraft, lessonToDraft } from "../lib/planExport";
 import { useCalendarSummary } from "../hooks/useCalendarSummary";
 import { useMyClassSubjectsForPlan, usePlanning, type LessonDraft, type LessonRow, type PlanStatus, type UnitDraft, type UnitRow } from "../hooks/usePlanning";
 import RecordModal from "../components/common/RecordModal";
-import PlanFilters, { type PlanTab } from "../components/plans/PlanFilters";
+import { type PlanTab } from "../components/plans/PlanFilters";
 import PlanSummaryCards from "../components/plans/PlanSummaryCards";
-import PlanTableDesktop from "../components/plans/PlanTableDesktop";
 import PlanCardMobile from "../components/plans/PlanCardMobile";
+import PlanStatusBadge from "../components/plans/PlanStatusBadge";
 import { UnitFormFields, LessonFormFields } from "../components/plans/PlanFormFields";
 import { UnitView, LessonView } from "../components/plans/PlanViewContent";
 import type { PlanAction, PlanRow } from "../components/plans/planTypes";
 import { unitSchema, lessonSchema, fieldErrors } from "../lib/validators";
 import { logAudit, type AuditEvent } from "../lib/audit";
 import { cleanSteps } from "../lib/planSteps";
-import { useSearchParams } from "react-router-dom";
 import { usePersistedModal } from "../hooks/usePersistedModal";
-import { todayIso } from "../lib/calendarDays";
+import { addDays, todayIso } from "../lib/calendarDays";
+import { buildOffDateSet, nextTeachingDay, scheduleUnitsSequentially } from "../lib/planScheduler";
 import BlendedTab from "../components/plans/BlendedTab";
-import AcademicCalendarTable from "../components/plans/AcademicCalendarTable";
 import AnnualPlanDocument from "../components/plans/AnnualPlanDocument";
+import CompactCalendarPanel from "../components/plans/CompactCalendarPanel";
+import PlanExcelImportModal from "../components/plans/PlanExcelImportModal";
+import CopyPreviousPlanModal from "../components/plans/CopyPreviousPlanModal";
 import { usePlanSignatories } from "../hooks/usePlanSignatories";
 import { useAcademicCalendar } from "../hooks/useAcademicCalendar";
 import { downloadExcel, downloadWord, type ExportTable } from "../lib/exporters";
 
-/** शिक्षण योजना: container. Logic र Supabase hook उस्तै; प्रस्तुति घटकहरूमा। */
-
-const emptyUnit = (next: number): UnitDraft => ({ unitNo: next, title: "", topics: "", plannedLh: 0, startDate: todayIso(), endDate: todayIso(), methods: "", materials: "", assessment: "" });
+const emptyUnit = (next: number, startIso?: string): UnitDraft => ({
+  unitNo: next,
+  title: "",
+  topics: "",
+  plannedLh: 0,
+  startDate: startIso || todayIso(),
+  endDate: startIso || todayIso(),
+  methods: "",
+  materials: "",
+  assessment: "",
+});
 const isNewById = (m: { id: string | null }) => m.id === null;
-const emptyLesson = (): LessonDraft => ({ unitId: "", planDate: new Date().toISOString().slice(0, 10), lh: 1, title: "", objectives: "", steps: "", resources: "", assessment: "" });
+const emptyLesson = (): LessonDraft => ({
+  unitId: "",
+  planDate: new Date().toISOString().slice(0, 10),
+  lh: 1,
+  title: "",
+  objectives: "",
+  steps: "",
+  resources: "",
+  assessment: "",
+});
 
-interface PendingUnit { id: string; title: string; unit_no: number }
+interface PendingPlanItem {
+  id: string;
+  table: "course_units" | "lesson_plans" | "blended_plans";
+  kindLabel: string;
+  title: string;
+  subLabel: string;
+  classSubjectId: string;
+}
+
+interface OrgBilingual {
+  name: string;
+  name_en: string | null;
+  address: string | null;
+  address_en?: string | null;
+}
 
 export default function Plans() {
   const { tx, pick } = useT();
   const { can } = useAuth();
   const orgId = useAuthStore((s) => s.currentCampusId);
   const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
-  const campusName = useAuthStore((s) => s.campuses.find((c) => c.id === s.currentCampusId)?.name ?? "");
-  const [org, setOrg] = useState<{ address: string | null } | null>(null);
+  const isAdminOrHod = can.campusAdmin || can.deptHead;
+
+  // भाषा चयनअनुसार क्याम्पसको नाम र ठेगाना
+  const [org, setOrg] = useState<OrgBilingual | null>(null);
   useEffect(() => {
     if (!orgId) return;
-    supabase.from("organizations").select("address").eq("id", orgId).maybeSingle().then(({ data }) => setOrg((data as { address: string | null } | null) ?? null));
+    (async () => {
+      const res = await supabase.from("organizations").select("name,name_en,address,address_en").eq("id", orgId).maybeSingle();
+      if (res.error && /address_en/i.test(res.error.message)) {
+        const fb = await supabase.from("organizations").select("name,name_en,address").eq("id", orgId).maybeSingle();
+        setOrg((fb.data as OrgBilingual | null) ?? null);
+      } else {
+        setOrg((res.data as OrgBilingual | null) ?? null);
+      }
+    })();
   }, [orgId]);
-  const mine = useMyClassSubjectsForPlan();
+
+  const campusName = org ? pick(org.name, org.name_en) : "";
+  const campusAddress = org ? pick(org.address ?? "", org.address_en ?? null) : "";
+
+  const mine = useMyClassSubjectsForPlan(isAdminOrHod);
   const cal = useCalendarSummary();
 
   const [params] = useSearchParams();
   const initialTab = params.get("tab");
   const [tab, setTab] = useState<PlanTab>(initialTab === "lessons" || initialTab === "blended" || initialTab === "approve" ? initialTab : "units");
+
+  useEffect(() => {
+    const t = params.get("tab");
+    if (t === "units" || t === "lessons" || t === "blended" || t === "approve") setTab(t);
+  }, [params]);
+
+  // Admin को लागि Department -> Program -> Subject फिल्टर; Teacher का लागि सिधै विषय (Faculty/Program स्वतः)
+  const [deptFilter, setDeptFilter] = useState("");
+  const [progFilter, setProgFilter] = useState("");
   const [csId, setCsId] = useState("");
   const [search, setSearch] = useState("");
+  const [showCalSide, setShowCalSide] = useState(false);
+  const [excelOpen, setExcelOpen] = useState(false);
+  const [copyOpen, setCopyOpen] = useState(false);
+
+  const deptOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    mine.items.forEach((x) => {
+      if (x.departmentId) map.set(x.departmentId, pick(x.departmentNameNe, x.departmentNameEn));
+    });
+    return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
+  }, [mine.items, pick]);
+
+  const progOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    mine.items
+      .filter((x) => !deptFilter || x.departmentId === deptFilter)
+      .forEach((x) => {
+        if (x.programId && x.programNameNe) map.set(x.programId, pick(x.programNameNe, x.programNameEn));
+      });
+    return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
+  }, [mine.items, deptFilter, pick]);
+
+  const filteredSubjects = useMemo(
+    () =>
+      mine.items.filter(
+        (x) => (!deptFilter || x.departmentId === deptFilter) && (!progFilter || x.programId === progFilter)
+      ),
+    [mine.items, deptFilter, progFilter]
+  );
+
+  // शिक्षकसँग एउटामात्र विषय वा सूची लोड भएपछि पहिलो विषय स्वतः छान्न मिल्ने
+  useEffect(() => {
+    if (csId && !mine.items.some((x) => x.id === csId)) setCsId("");
+  }, [mine.items, csId]);
+
   const plan = usePlanning(csId || null);
   const selected = mine.items.find((x) => x.id === csId) ?? null;
-  const canApprove = can.campusAdmin || can.deptHead;
-  const [pending, setPending] = useState<PendingUnit[]>([]);
+  const canApprove = isAdminOrHod;
+
+  const [pendingItems, setPendingItems] = useState<PendingPlanItem[]>([]);
   const [unitModal, setUnitModal] = useState<{ id: string | null; draft: UnitDraft; startInEdit: boolean } | null>(null);
   const [lessonModal, setLessonModal] = useState<{ id: string | null; draft: LessonDraft; startInEdit: boolean } | null>(null);
   usePersistedModal("plan:unit-form", unitModal, setUnitModal, isNewById);
@@ -72,13 +180,94 @@ export default function Plans() {
   const sign = usePlanSignatories(csId || null);
   const calendar = useAcademicCalendar(csId || null);
 
+  // विभागको Academic Calendar + क्याम्पसको बिदा/परीक्षाबाट पढाइ नहुने दिनको सेट
+  const offDates = useMemo(
+    () =>
+      buildOffDateSet(calendar.items, [
+        ...cal.vacations.map((v) => ({ startDate: v.startDate, endDate: v.endDate })),
+        ...cal.exams.map((e) => ({ startDate: e.startDate, endDate: e.endDate })),
+      ]),
+    [calendar.items, cal.vacations, cal.exams]
+  );
+
+  // कक्षा सुरु मिति (विभागीय क्यालेन्डर > शैक्षिक वर्ष सुरु > आज)
+  const anchorStartDate = useMemo(
+    () => nextTeachingDay(calendar.classStart || cal.yearStart || todayIso(), offDates, calendar.weeklyOff),
+    [calendar.classStart, cal.yearStart, offDates, calendar.weeklyOff]
+  );
+
+  // नयाँ एकाइ थप्दा अघिल्लो एकाइको अन्त्यपछिको अर्को शिक्षण दिन स्वतः सुरु मिति
+  const nextUnitStartDate = useMemo(() => {
+    const withEnd = plan.units.filter((u) => u.endDate).sort((a, b) => a.unitNo - b.unitNo);
+    const lastEnd = withEnd[withEnd.length - 1]?.endDate;
+    if (lastEnd) return nextTeachingDay(addDays(lastEnd, 1), offDates, calendar.weeklyOff);
+    return anchorStartDate;
+  }, [plan.units, offDates, calendar.weeklyOff, anchorStartDate]);
+
+  /** विभागले Academic Calendar बनाएपछि सबै मस्यौदा एकाइको मिति LH र क्यालेन्डर अनुसार स्वतः मिलाउने */
+  const autoScheduleAllDrafts = async (): Promise<string | null> => {
+    const drafts = plan.units.filter((u) => u.status === "draft").sort((a, b) => a.unitNo - b.unitNo);
+    if (!drafts.length) return null;
+    const scheduled = scheduleUnitsSequentially(drafts, anchorStartDate, offDates, calendar.weeklyOff);
+    for (const u of scheduled) {
+      const { error } = await supabase
+        .from("course_units")
+        .update({ start_date: u.startDate, end_date: u.endDate })
+        .eq("id", u.id);
+      if (error) return error.message;
+    }
+    await plan.reload();
+    return null;
+  };
+
+  // स्वीकृति बाँकी: Annual/Unit + Daily Lesson + Blended Plans सबै लोड गर्ने
+  const reloadPending = async () => {
+    if (!orgId || !canApprove) {
+      setPendingItems([]);
+      return;
+    }
+    const [uRes, lRes, bRes] = await Promise.all([
+      supabase.from("course_units").select("id,title,unit_no,class_subject_id").eq("org_id", orgId).eq("status", "submitted"),
+      supabase.from("lesson_plans").select("id,title,plan_date,class_subject_id").eq("org_id", orgId).eq("status", "submitted"),
+      supabase.from("blended_plans").select("id,title,plan_date,class_subject_id").eq("org_id", orgId).eq("status", "submitted"),
+    ]);
+    const list: PendingPlanItem[] = [];
+    asRows<{ id: string; title: string; unit_no: number; class_subject_id: string }>(uRes.data).forEach((u) =>
+      list.push({
+        id: u.id,
+        table: "course_units",
+        kindLabel: tx("एकाइ योजना", "Unit Plan"),
+        title: `${tx("एकाइ", "Unit")} ${u.unit_no}: ${u.title}`,
+        subLabel: csLabel(u.class_subject_id),
+        classSubjectId: u.class_subject_id,
+      })
+    );
+    asRows<{ id: string; title: string; plan_date: string; class_subject_id: string }>(lRes.data).forEach((l) =>
+      list.push({
+        id: l.id,
+        table: "lesson_plans",
+        kindLabel: tx("दैनिक पाठ योजना", "Daily Lesson Plan"),
+        title: l.title,
+        subLabel: `${csLabel(l.class_subject_id)} · ${displayDate(l.plan_date, datePref)}`,
+        classSubjectId: l.class_subject_id,
+      })
+    );
+    asRows<{ id: string; title: string; plan_date: string; class_subject_id: string }>(bRes.data).forEach((b) =>
+      list.push({
+        id: b.id,
+        table: "blended_plans",
+        kindLabel: tx("ब्लेन्डेड योजना", "Blended Plan"),
+        title: b.title,
+        subLabel: `${csLabel(b.class_subject_id)} · ${displayDate(b.plan_date, datePref)}`,
+        classSubjectId: b.class_subject_id,
+      })
+    );
+    setPendingItems(list);
+  };
+
   useEffect(() => {
-    if (!orgId || !canApprove) return setPending([]);
-    supabase.from("course_units").select("id,title,unit_no").eq("org_id", orgId).eq("status", "submitted").then(({ data, error }) => {
-      if (error) toast.error(error.message);
-      else setPending(asRows<PendingUnit>(data));
-    });
-  }, [orgId, canApprove, plan.units]);
+    void reloadPending();
+  }, [orgId, canApprove, plan.units, plan.lessons, mine.items]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const statusLabel = (s: PlanStatus) => ({ draft: tx("मस्यौदा", "Draft"), submitted: tx("पेश गरिएको", "Submitted"), approved: tx("स्वीकृत", "Approved") })[s];
   const csLabel = (id: string) => {
@@ -94,8 +283,10 @@ export default function Plans() {
     if (err) { toast.error(err); return false; }
     toast.success(ok);
     if (audit) void logAudit(audit);
+    void reloadPending();
     return true;
   };
+
   const [unitErr, setUnitErr] = useState<Record<string, string>>({});
   const [lessonErr, setLessonErr] = useState<Record<string, string>>({});
 
@@ -108,37 +299,46 @@ export default function Plans() {
       bad_date: tx("मिति आवश्यक छ।", "Date is required."),
     } as Record<string, string>)[key] ?? key;
 
-  /* ---- पङ्क्ति र action ---- */
-  const unitRows: PlanRow[] = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return plan.units
-      .filter((u) => !q || u.title.toLowerCase().includes(q))
-      .map((u) => ({
-        id: u.id, kind: "unit" as const, title: `${tx("एकाइ", "Unit")} ${u.unitNo}: ${u.title}`,
-        dateLabel: u.startDate ? `${displayDate(u.startDate, datePref)}${u.endDate ? ` – ${displayDate(u.endDate, datePref)}` : ""}` : "—",
-        lh: u.plannedLh, status: u.status, actions: unitActions(u),
-      }));
-  }, [plan.units, search, datePref, canApprove]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const lessonRows: PlanRow[] = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return plan.lessons
-      .filter((l) => !q || l.title.toLowerCase().includes(q))
-      .map((l) => ({
-        id: l.id, kind: "lesson" as const, title: l.title, dateLabel: displayDate(l.planDate, datePref),
-        lh: l.lh, status: l.status, actions: lessonActions(l),
-      }));
-  }, [plan.lessons, search, datePref, canApprove]); // eslint-disable-line react-hooks/exhaustive-deps
+  const openUnit = (u: UnitRow, edit: boolean) => setUnitModal({ id: u.id, startInEdit: edit, draft: unitToDraft(u) });
+  const openLesson = (l: LessonRow, edit: boolean) => setLessonModal({ id: l.id, startInEdit: edit, draft: lessonToDraft(l) });
 
   function unitActions(u: UnitRow): PlanAction[] {
     const acts: PlanAction[] = [{ key: "view", label: tx("हेर्नुहोस्", "View"), onClick: () => openUnit(u, false) }];
     if (u.status === "draft") {
       acts.push({ key: "edit", label: tx("सम्पादन", "Edit"), onClick: () => openUnit(u, true) });
-      acts.push({ key: "submit", label: tx("पेश गर्नुहोस्", "Submit"), onClick: () => void run(() => plan.setStatus("course_units", u.id, "submitted"), tx("पेश गरियो", "Submitted"), { action: "submit", entityType: "course_unit", entityId: u.id, summary: "Unit submitted" }) });
-      acts.push({ key: "delete", label: tx("मेटाउनुहोस्", "Delete"), danger: true, onClick: () => void run(() => plan.remove("course_units", u.id), tx("मेटियो", "Deleted"), { action: "delete", entityType: "course_unit", entityId: u.id, summary: "Unit deleted" }) });
+      acts.push({
+        key: "submit",
+        label: tx("पेश गर्नुहोस्", "Submit"),
+        onClick: () =>
+          void run(
+            () => plan.setStatus("course_units", u.id, "submitted"),
+            tx("पेश गरियो", "Submitted"),
+            { action: "submit", entityType: "course_unit", entityId: u.id, summary: "Unit submitted" }
+          ),
+      });
+      acts.push({
+        key: "delete",
+        label: tx("मेटाउनुहोस्", "Delete"),
+        danger: true,
+        onClick: () =>
+          void run(
+            () => plan.remove("course_units", u.id),
+            tx("मेटियो", "Deleted"),
+            { action: "delete", entityType: "course_unit", entityId: u.id, summary: "Unit deleted" }
+          ),
+      });
     }
     if (u.status === "submitted" && canApprove) {
-      acts.push({ key: "approve", label: tx("स्वीकृत गर्नुहोस्", "Approve"), onClick: () => void run(() => plan.setStatus("course_units", u.id, "approved"), tx("स्वीकृत भयो", "Approved"), { action: "approve", entityType: "course_unit", entityId: u.id, summary: "Unit approved" }) });
+      acts.push({
+        key: "approve",
+        label: tx("स्वीकृत गर्नुहोस्", "Approve"),
+        onClick: () =>
+          void run(
+            () => plan.setStatus("course_units", u.id, "approved"),
+            tx("स्वीकृत भयो", "Approved"),
+            { action: "approve", entityType: "course_unit", entityId: u.id, summary: "Unit approved" }
+          ),
+      });
     }
     return acts;
   }
@@ -147,18 +347,72 @@ export default function Plans() {
     const acts: PlanAction[] = [{ key: "view", label: tx("हेर्नुहोस्", "View"), onClick: () => openLesson(l, false) }];
     if (l.status === "draft") {
       acts.push({ key: "edit", label: tx("सम्पादन", "Edit"), onClick: () => openLesson(l, true) });
-      acts.push({ key: "submit", label: tx("पेश गर्नुहोस्", "Submit"), onClick: () => void run(() => plan.setStatus("lesson_plans", l.id, "submitted"), tx("पेश गरियो", "Submitted"), { action: "submit", entityType: "lesson_plan", entityId: l.id, summary: "Lesson plan submitted" }) });
-      acts.push({ key: "delete", label: tx("मेटाउनुहोस्", "Delete"), danger: true, onClick: () => void run(() => plan.remove("lesson_plans", l.id), tx("मेटियो", "Deleted"), { action: "delete", entityType: "lesson_plan", entityId: l.id, summary: "Lesson plan deleted" }) });
+      acts.push({
+        key: "submit",
+        label: tx("पेश गर्नुहोस्", "Submit"),
+        onClick: () =>
+          void run(
+            () => plan.setStatus("lesson_plans", l.id, "submitted"),
+            tx("पेश गरियो", "Submitted"),
+            { action: "submit", entityType: "lesson_plan", entityId: l.id, summary: "Lesson plan submitted" }
+          ),
+      });
+      acts.push({
+        key: "delete",
+        label: tx("मेटाउनुहोस्", "Delete"),
+        danger: true,
+        onClick: () =>
+          void run(
+            () => plan.remove("lesson_plans", l.id),
+            tx("मेटियो", "Deleted"),
+            { action: "delete", entityType: "lesson_plan", entityId: l.id, summary: "Lesson plan deleted" }
+          ),
+      });
     }
     if (l.status === "submitted" && canApprove) {
-      acts.push({ key: "approve", label: tx("स्वीकृत गर्नुहोस्", "Approve"), onClick: () => void run(() => plan.setStatus("lesson_plans", l.id, "approved"), tx("स्वीकृत भयो", "Approved"), { action: "approve", entityType: "lesson_plan", entityId: l.id, summary: "Lesson plan approved" }) });
+      acts.push({
+        key: "approve",
+        label: tx("स्वीकृत गर्नुहोस्", "Approve"),
+        onClick: () =>
+          void run(
+            () => plan.setStatus("lesson_plans", l.id, "approved"),
+            tx("स्वीकृत भयो", "Approved"),
+            { action: "approve", entityType: "lesson_plan", entityId: l.id, summary: "Lesson plan approved" }
+          ),
+      });
     }
     return acts;
   }
 
-  /* ---- modal खोल्ने/सेभ गर्ने ---- */
-  const openUnit = (u: UnitRow, edit: boolean) => setUnitModal({ id: u.id, startInEdit: edit, draft: unitToDraft(u) });
-  const openLesson = (l: LessonRow, edit: boolean) => setLessonModal({ id: l.id, startInEdit: edit, draft: lessonToDraft(l) });
+  const filteredUnits = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return plan.units.filter((u) => !q || u.title.toLowerCase().includes(q) || u.topics.toLowerCase().includes(q));
+  }, [plan.units, search]);
+
+  const filteredLessons = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return plan.lessons.filter((l) => !q || l.title.toLowerCase().includes(q) || l.objectives.toLowerCase().includes(q));
+  }, [plan.lessons, search]);
+
+  const unitRowsMobile: PlanRow[] = filteredUnits.map((u) => ({
+    id: u.id,
+    kind: "unit",
+    title: `${tx("एकाइ", "Unit")} ${u.unitNo}: ${u.title}`,
+    dateLabel: u.startDate ? `${displayDate(u.startDate, datePref)}${u.endDate ? ` – ${displayDate(u.endDate, datePref)}` : ""}` : "—",
+    lh: u.plannedLh,
+    status: u.status,
+    actions: unitActions(u),
+  }));
+
+  const lessonRowsMobile: PlanRow[] = filteredLessons.map((l) => ({
+    id: l.id,
+    kind: "lesson",
+    title: l.title,
+    dateLabel: displayDate(l.planDate, datePref),
+    lh: l.lh,
+    status: l.status,
+    actions: lessonActions(l),
+  }));
 
   const saveUnit = async (): Promise<boolean> => {
     if (!unitModal) return false;
@@ -166,10 +420,17 @@ export default function Plans() {
     const found = parsed.success ? {} : fieldErrors(parsed.error);
     setUnitErr(found);
     if (Object.keys(found).length > 0) return false;
+    setBusy(true);
     const err = await plan.saveUnit(unitModal.draft, unitModal.id);
+    setBusy(false);
     if (err) { toast.error(errText(err)); return false; }
-    toast.success(tx("सेभ भयो", "Saved"));
-    void logAudit({ action: unitModal.id ? "update" : "create", entityType: "course_unit", entityId: unitModal.id, summary: `Unit ${unitModal.draft.unitNo} ${unitModal.id ? "updated" : "created"}` });
+    toast.success(tx("एकाइ योजना सेभ भयो", "Unit plan saved"));
+    void logAudit({
+      action: unitModal.id ? "update" : "create",
+      entityType: "course_unit",
+      entityId: unitModal.id,
+      summary: `Unit ${unitModal.draft.unitNo} ${unitModal.id ? "updated" : "created"}`,
+    });
     setUnitModal(null);
     return true;
   };
@@ -180,67 +441,58 @@ export default function Plans() {
     const found = parsed.success ? {} : fieldErrors(parsed.error);
     setLessonErr(found);
     if (Object.keys(found).length > 0) return false;
+    setBusy(true);
     const err = await plan.saveLesson({ ...lessonModal.draft, steps: cleanSteps(lessonModal.draft.steps) }, lessonModal.id);
+    setBusy(false);
     if (err) { toast.error(errText(err)); return false; }
-    toast.success(tx("सेभ भयो", "Saved"));
-    void logAudit({ action: lessonModal.id ? "update" : "create", entityType: "lesson_plan", entityId: lessonModal.id, summary: `Lesson plan ${lessonModal.id ? "updated" : "created"}` });
+    toast.success(tx("दैनिक पाठ योजना सेभ भयो", "Lesson plan saved"));
+    void logAudit({
+      action: lessonModal.id ? "update" : "create",
+      entityType: "lesson_plan",
+      entityId: lessonModal.id,
+      summary: `Lesson plan ${lessonModal.id ? "updated" : "created"}`,
+    });
     setLessonModal(null);
     return true;
   };
 
-  /* ---- सम्पूर्ण योजना प्रिन्ट (पहिलेकै logic) ---- */
-  const printWholePlan = async () => {
-    if (!csId || !orgId) return;
-    const [cs, campusRes] = await Promise.all([
-      supabase.from("class_subjects").select("class_id,teacher_user_id").eq("id", csId).maybeSingle(),
-      supabase.from("organizations").select("head_name").eq("id", orgId).maybeSingle(),
-    ]);
-    const csRow = cs.data as { class_id: string; teacher_user_id: string | null } | null;
-    let deptHeadName = "";
-    if (csRow) {
-      const cls = await supabase.from("classes").select("department_id").eq("id", csRow.class_id).maybeSingle();
-      const deptId = (cls.data as { department_id: string } | null)?.department_id;
-      if (deptId) {
-        const hm = await supabase.from("memberships").select("user_id").eq("org_id", orgId).eq("department_id", deptId).eq("role", "department_head").eq("is_active", true).limit(1).maybeSingle();
-        const uid = (hm.data as { user_id: string } | null)?.user_id;
-        if (uid) {
-          const pr = await supabase.from("profiles").select("full_name").eq("id", uid).maybeSingle();
-          deptHeadName = (pr.data as { full_name: string } | null)?.full_name ?? "";
-        }
-      }
+  const approvePendingItem = async (item: PendingPlanItem, nextStatus: PlanStatus) => {
+    setBusy(true);
+    const extra = nextStatus === "approved" ? { approved_at: new Date().toISOString(), approved_by: plan.userId } : {};
+    const { error } = await supabase.from(item.table).update({ status: nextStatus, ...extra }).eq("id", item.id);
+    setBusy(false);
+    if (error) {
+      toast.error(error.message);
+      return;
     }
-    const teacherName = useAuthStore.getState().profile?.fullName ?? "";
-    const chief = (campusRes.data as { head_name: string | null } | null)?.head_name ?? "";
-    const unitRowsPrint = plan.units.map((u) => [tx("एकाइ", "Unit"), String(u.unitNo), u.title, u.topics || "—", u.plannedLh, u.startDate ? displayDate(u.startDate, datePref) : "—", u.endDate ? displayDate(u.endDate, datePref) : "—", statusLabel(u.status)] as (string | number)[]);
-    const lessonRowsPrint = plan.lessons.map((l) => [tx("पाठ", "Lesson"), "—", l.title, l.objectives || "—", l.lh, displayDate(l.planDate, datePref), displayDate(l.planDate, datePref), statusLabel(l.status)] as (string | number)[]);
-    printOrPdf({
-      title: tx("सम्पूर्ण शिक्षण योजना", "Complete teaching plan"),
-      campus: campusName,
-      meta: [
-        [tx("कक्षा-विषय", "Class-subject"), csLabel(csId)],
-        [tx("शैक्षिक वर्ष", "Academic year"), cal.yearName ?? "—"],
-        [tx("कुल एकाइ", "Total units"), String(plan.units.length)],
-        [tx("कुल पाठ योजना", "Total lesson plans"), String(plan.lessons.length)],
-        [tx("योजना LH / कक्षा कुल LH", "Planned LH / class total LH"), `${plan.units.reduce((x, u) => x + u.plannedLh, 0)} / ${selected?.totalLh ?? 0}`],
-      ],
-      headers: [tx("प्रकार", "Type"), tx("नं", "No."), tx("शीर्षक", "Title"), tx("विषयवस्तु / उद्देश्य", "Topics / Objectives"), "LH", tx("सुरु", "From"), tx("अन्त्य", "To"), tx("स्थिति", "Status")],
-      rows: [...unitRowsPrint, ...lessonRowsPrint],
-      signatures: [
-        { role: tx("तयार गर्ने (शिक्षक)", "Prepared by (Teacher)"), name: teacherName },
-        { role: tx("सदर गर्ने (विभागीय प्रमुख)", "Approved by (Department head)"), name: deptHeadName },
-        { role: tx("प्रमाणित गर्ने (क्याम्पस प्रमुख)", "Certified by (Campus Chief)"), name: chief },
-      ],
-    });
+    toast.success(nextStatus === "approved" ? tx("स्वीकृत भयो", "Approved") : tx("मस्यौदामा फिर्ता पठाइयो", "Returned to draft"));
+    await Promise.all([plan.reload(), reloadPending()]);
   };
 
-  const csOptions = mine.items.map((c) => ({ id: c.id, label: csLabel(c.id) }));
   const annualExport = (withCal: boolean): ExportTable => ({
     title: tx("वार्षिक शिक्षण योजना", "Annual teaching plan"),
     campus: campusName,
-    meta: [[tx("शिक्षक", "Teacher"), sign.teacher], [tx("कुल LH", "Total LH"), String(selected?.totalLh ?? 0)]],
+    meta: [
+      [tx("ठेगाना", "Address"), campusAddress || "—"],
+      [tx("कक्षा-विषय", "Class-subject"), csLabel(csId)],
+      [tx("शिक्षक", "Teacher"), sign.teacher],
+      [tx("कुल LH", "Total LH"), String(selected?.totalLh ?? 0)],
+    ],
     headers: ["S.N.", tx("एकाइ", "Unit"), tx("मुख्य विषयवस्तु", "Main topics"), "LH", tx("अवधि", "Duration"), tx("विधि र सामग्री", "Methods & materials"), tx("मूल्याङ्कन", "Assessment")],
-    rows: plan.units.map((u, i) => [i + 1, u.title, u.topics || "—", u.plannedLh, [u.startDate ? displayDate(u.startDate, datePref) : "", u.endDate ? displayDate(u.endDate, datePref) : ""].filter(Boolean).join(" – ") || "—", [u.methods, u.materials].filter(Boolean).join(" / ") || "—", u.assessment || "—"]),
-    footer: withCal ? calendar.items.map((c) => `${c.title}: ${displayDate(c.start_date, datePref)} – ${displayDate(c.end_date, datePref)}`).join("  |  ") : undefined,
+    rows: plan.units.map((u, i) => [
+      i + 1,
+      u.title,
+      u.topics || "—",
+      u.plannedLh,
+      [u.startDate ? displayDate(u.startDate, datePref) : "", u.endDate ? displayDate(u.endDate, datePref) : ""].filter(Boolean).join(" – ") || "—",
+      [u.methods, u.materials].filter(Boolean).join(" / ") || "—",
+      u.assessment || "—",
+    ]),
+    footer: withCal
+      ? calendar.items
+          .map((c) => `${pick(c.title, c.title_en ?? null)}: ${c.start_date ? displayDate(c.start_date, datePref) : "—"}`)
+          .join("  |  ")
+      : undefined,
     signatures: [
       { role: tx("विषय शिक्षक", "Subject Teacher"), name: sign.teacher },
       { role: tx("विभागीय प्रमुख", "Head of Department"), name: sign.hod },
@@ -248,100 +500,506 @@ export default function Plans() {
     ],
   });
 
-  const listExport = (): ExportTable =>
-    tab === "lessons"
-      ? {
-          title: tx("दैनिक पाठ योजना", "Daily lesson plans"), campus: campusName,
-          meta: [[tx("कक्षा-विषय", "Class-subject"), csLabel(csId)]],
-          headers: [tx("मिति", "Date"), tx("पाठ", "Lesson"), "LH", tx("स्थिति", "Status")],
-          rows: plan.lessons.map((l) => [displayDate(l.planDate, datePref), l.title, l.lh, statusLabel(l.status)]),
-        }
-      : {
-          title: tx("एकाइ योजना", "Unit plans"), campus: campusName,
-          meta: [[tx("कक्षा-विषय", "Class-subject"), csLabel(csId)]],
-          headers: [tx("नं", "No."), tx("एकाइ", "Unit"), tx("विषयवस्तु", "Topics"), "LH", tx("सुरु", "From"), tx("अन्त्य", "To"), tx("स्थिति", "Status")],
-          rows: plan.units.map((u) => [u.unitNo, u.title, u.topics || "—", u.plannedLh, u.startDate ? displayDate(u.startDate, datePref) : "—", u.endDate ? displayDate(u.endDate, datePref) : "—", statusLabel(u.status)]),
-        };
-  const listRows = tab === "lessons" ? lessonRows : unitRows;
+  const draftUnitsCount = plan.units.filter((u) => u.status === "draft").length;
   const unitModalRec = unitModal?.id ? plan.units.find((u) => u.id === unitModal.id) ?? null : null;
   const lessonModalRec = lessonModal?.id ? plan.lessons.find((l) => l.id === lessonModal.id) ?? null : null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {/* Header: बाहिर Print / Word / Excel अप्सन नराख्ने — केवल View Annual Plan, Upload Excel, Submit, र + New */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <h1 className="page-title">{tx("शिक्षण योजना", "Teaching plans")}</h1>
-          <p className="helper mt-1">{tx("एकाइ र दैनिक पाठ योजना व्यवस्थित गर्नुहोस्।", "Organize unit and daily lesson plans.")}</p>
+          <h1 className="page-title flex items-center gap-2">
+            <BookOpen className="h-6 w-6 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+            {tx("शिक्षण योजना", "Teaching Plans")}
+          </h1>
+          <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
+            {tx("वार्षिक/एकाइ, दैनिक र ब्लेन्डेड शिक्षण योजना तयार, अपलोड र स्वीकृति व्यवस्थापन गर्नुहोस्।", "Create, upload, submit, and approve annual/unit, daily, and blended teaching plans.")}
+          </p>
         </div>
+
         {csId && (tab === "units" || tab === "lessons") && (
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => void printWholePlan()} className="btn-ghost">{tx("सम्पूर्ण योजना प्रिन्ट / PDF", "Print / PDF whole plan")}</button>
-            {tab === "units" && <button type="button" onClick={() => setAnnualOpen(true)} disabled={plan.units.length === 0} className="btn-ghost">{tx("वार्षिक योजना हेर्नुहोस्", "View annual plan")}</button>}
-            <button type="button" disabled={listRows.length === 0} onClick={() => downloadExcel(listExport(), tab === "lessons" ? "lesson-plans" : "unit-plans")} className="btn-ghost">Excel</button>
-            <button type="button" disabled={listRows.length === 0} onClick={() => downloadWord(listExport(), tab === "lessons" ? "lesson-plans" : "unit-plans")} className="btn-ghost">Word</button>
-            <button type="button" onClick={() => tab === "lessons" ? setLessonModal({ id: null, draft: emptyLesson(), startInEdit: true }) : setUnitModal({ id: null, draft: emptyUnit(plan.units.length + 1), startInEdit: true })} className="btn">
+          <div className="flex flex-wrap items-center gap-2">
+            {tab === "units" && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setAnnualOpen(true)}
+                  disabled={plan.units.length === 0}
+                  className="btn-ghost inline-flex items-center gap-1.5 border border-indigo-200 dark:border-indigo-500/40"
+                >
+                  <Eye className="h-4 w-4 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+                  {tx("वार्षिक योजना हेर्नुहोस्", "View Annual Plan")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExcelOpen(true)}
+                  className="btn-ghost inline-flex items-center gap-1.5 border border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-700/60 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+                >
+                  <Upload className="h-4 w-4" aria-hidden="true" />
+                  {tx("Excel अपलोड", "Upload Excel")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCopyOpen(true)}
+                  className="btn-ghost inline-flex items-center gap-1.5 border border-violet-200 text-violet-700 hover:bg-violet-50 dark:border-violet-700/60 dark:text-violet-300 dark:hover:bg-violet-950/40"
+                >
+                  <Copy className="h-4 w-4" aria-hidden="true" />
+                  {tx("अघिल्लो वर्षबाट सार्नुहोस्", "Copy Prev. Year")}
+                </button>
+                {draftUnitsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void run(
+                        () => autoScheduleAllDrafts(),
+                        tx("क्यालेन्डर अनुसार सबै एकाइको मिति स्वतः मिलाइयो", "Auto-filled all unit dates from calendar")
+                      )
+                    }
+                    className="btn-ghost inline-flex items-center gap-1.5 border border-sky-200 text-sky-700 hover:bg-sky-50 dark:border-sky-700/60 dark:text-sky-300 dark:hover:bg-sky-950/40"
+                  >
+                    <Sparkles className="h-4 w-4" aria-hidden="true" />
+                    {tx("क्यालेन्डर अनुसार मिति भर्नुहोस्", "Auto-Fill Dates")}
+                  </button>
+                )}
+                {draftUnitsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void run(
+                        () => plan.submitAllDraftUnits(),
+                        tx("वार्षिक योजना स्वीकृतिका लागि पेस गरियो", "Annual plan submitted for approval")
+                      )
+                    }
+                    className="btn-ghost inline-flex items-center gap-1.5 border border-amber-300 bg-amber-50/70 text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
+                  >
+                    <Send className="h-4 w-4" aria-hidden="true" />
+                    {tx(`स्वीकृतिका लागि पेस (${draftUnitsCount})`, `Submit Plan (${draftUnitsCount})`)}
+                  </button>
+                )}
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                tab === "lessons"
+                  ? setLessonModal({ id: null, draft: emptyLesson(), startInEdit: true })
+                  : setUnitModal({ id: null, draft: emptyUnit(plan.units.length + 1, nextUnitStartDate), startInEdit: true })
+              }
+              className="btn inline-flex items-center gap-1.5"
+            >
               <Plus className="h-4 w-4" aria-hidden="true" />
-              {tab === "lessons" ? tx("नयाँ पाठ योजना", "New lesson plan") : tx("नयाँ एकाइ", "New unit")}
+              {tab === "lessons" ? tx("नयाँ पाठ योजना", "New Lesson Plan") : tx("नयाँ एकाइ थप्नुहोस्", "Add Unit")}
             </button>
           </div>
         )}
       </div>
 
+      {/* Sub-navigation pills */}
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2 dark:border-slate-700">
+        {(
+          [
+            { k: "units", label: tx("वार्षिक / एकाइ योजना", "Annual / Unit Plan") },
+            { k: "lessons", label: tx("दैनिक पाठ योजना", "Daily Lesson Plan") },
+            { k: "blended", label: tx("ब्लेन्डेड पाठ योजना", "Blended Lesson Plan") },
+            ...(canApprove
+              ? [{ k: "approve", label: `${tx("स्वीकृति", "Approvals")}${pendingItems.length ? ` (${pendingItems.length})` : ""}` }]
+              : []),
+          ] as { k: PlanTab; label: string }[]
+        ).map((t) => (
+          <button
+            key={t.k}
+            type="button"
+            onClick={() => setTab(t.k)}
+            className={tab === t.k ? "btn h-9 px-3.5 text-xs" : "btn-ghost h-9 px-3.5 text-xs"}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
       {mine.error && <p role="alert" className="body-text text-rose-600">{mine.error}</p>}
 
-      <PlanFilters
-        tab={tab} onTab={setTab} canApprove={canApprove} pendingCount={pending.length}
-        csId={csId} onCs={setCsId} csOptions={csOptions} search={search} onSearch={setSearch}
-      />
+      {/* विषय चयन पट्टी: Admin का लागि Department -> Program -> Subject; Teacher का लागि सिधै विषय (Faculty/Program स्वतः) */}
+      {tab !== "approve" && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900">
+          <div className={`grid gap-3 ${isAdminOrHod ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-2"}`}>
+            {isAdminOrHod && (
+              <>
+                <label className="block text-xs">
+                  <span className="mb-1 block font-semibold text-slate-600 dark:text-slate-300">{tx("विभाग / संकाय", "Department / Faculty")}</span>
+                  <select
+                    className="field text-sm"
+                    value={deptFilter}
+                    onChange={(e) => {
+                      setDeptFilter(e.target.value);
+                      setProgFilter("");
+                      setCsId("");
+                    }}
+                  >
+                    <option value="">{tx("सबै विभाग", "All departments")}</option>
+                    {deptOptions.map(([id, label]) => (
+                      <option key={id} value={id}>{label}</option>
+                    ))}
+                  </select>
+                </label>
 
-      {tab !== "approve" && csId && selected && (
-        <section className="space-y-3">
-          <h2 className="section-title">
-            {csLabel(csId)}
-            {cal.yearName && <span className="helper ml-2 font-normal">({tx("शैक्षिक वर्ष", "Academic year")} {cal.yearName})</span>}
-          </h2>
-          <PlanSummaryCards
-            yearName={cal.yearName} netDays={cal.netTeachingDays} workingDays={cal.totalWorkingDays}
-            plannedLh={plan.units.reduce((s, u) => s + u.plannedLh, 0)} totalLh={selected.totalLh}
-            exams={cal.exams.map((e) => ({ title: e.title, startLabel: displayDate(e.startDate, datePref), endLabel: displayDate(e.endDate ?? e.startDate, datePref) }))}
-            vacations={cal.vacations.map((e) => ({ title: e.title, startLabel: displayDate(e.startDate, datePref), endLabel: displayDate(e.endDate ?? e.startDate, datePref) }))}
-          />
-        </section>
-      )}
+                <label className="block text-xs">
+                  <span className="mb-1 block font-semibold text-slate-600 dark:text-slate-300">{tx("कार्यक्रम", "Program")}</span>
+                  <select
+                    className="field text-sm"
+                    value={progFilter}
+                    onChange={(e) => {
+                      setProgFilter(e.target.value);
+                      setCsId("");
+                    }}
+                  >
+                    <option value="">{tx("सबै कार्यक्रम", "All programs")}</option>
+                    {progOptions.map(([id, label]) => (
+                      <option key={id} value={id}>{label}</option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
 
-      {(tab === "units" || tab === "lessons") && csId && (
-        <section className="space-y-3">
-          {listRows.length === 0 && !plan.loading && (
-            <div className="card flex flex-col items-center gap-3 py-12 text-center">
-              <p className="card-title">{tab === "lessons" ? tx("अहिलेसम्म कुनै पाठ योजना छैन", "No lesson plans yet") : tx("अहिलेसम्म कुनै एकाइ छैन", "No units yet")}</p>
-              <p className="helper max-w-xs">{tx("माथिको बटनबाट नयाँ थप्नुहोस्।", "Use the button above to add one.")}</p>
+            <label className="block text-xs">
+              <span className="mb-1 block font-semibold text-slate-600 dark:text-slate-300">{tx("विषय छान्नुहोस् *", "Select Subject *")}</span>
+              <select className="field text-sm" value={csId} onChange={(e) => setCsId(e.target.value)}>
+                <option value="">{tx("कक्षा-विषय छान्नुहोस्…", "Select class-subject…")}</option>
+                {filteredSubjects.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {pick(c.classNameNe, c.classNameEn)} · {pick(c.subjectNameNe, c.subjectNameEn)}
+                    {isAdminOrHod && c.teacherName ? ` (${c.teacherName})` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block text-xs">
+              <span className="mb-1 block font-semibold text-slate-600 dark:text-slate-300">{tx("खोज्नुहोस्", "Search")}</span>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                <input
+                  type="search"
+                  className="field pl-9 text-sm"
+                  placeholder={tx("एकाइ वा शीर्षक खोज्नुहोस्…", "Search unit or title…")}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+            </label>
+          </div>
+
+          {/* Teacher / Selected subject default Faculty & Program badges */}
+          {selected && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 text-xs dark:border-slate-800">
+              <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-1 font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
+                {pick(selected.departmentNameNe, selected.departmentNameEn)}
+              </span>
+              {selected.programNameNe && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2.5 py-1 font-semibold text-violet-700 dark:bg-violet-950/60 dark:text-violet-300">
+                  <GraduationCap className="h-3.5 w-3.5" aria-hidden="true" />
+                  {pick(selected.programNameNe, selected.programNameEn)}
+                </span>
+              )}
+              {selected.teacherName && (
+                <span className="rounded-full bg-slate-100 px-2.5 py-1 font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                  {tx("शिक्षक", "Teacher")}: {selected.teacherName}
+                </span>
+              )}
+              {cal.yearName && (
+                <span className="ml-auto text-slate-500 dark:text-slate-400">
+                  {tx("शैक्षिक वर्ष", "Academic Year")}: <b>{cal.yearName}</b>
+                </span>
+              )}
             </div>
           )}
-          {listRows.length > 0 && (
+        </div>
+      )}
+
+      {/* Summary Cards */}
+      {tab !== "approve" && csId && selected && (
+        <PlanSummaryCards
+          yearName={cal.yearName}
+          netDays={cal.netTeachingDays}
+          workingDays={cal.totalWorkingDays}
+          plannedLh={plan.units.reduce((s, u) => s + u.plannedLh, 0)}
+          totalLh={selected.totalLh}
+          exams={cal.exams.map((e) => ({ title: e.title, startLabel: displayDate(e.startDate, datePref), endLabel: displayDate(e.endDate ?? e.startDate, datePref) }))}
+          vacations={cal.vacations.map((e) => ({ title: e.title, startLabel: displayDate(e.startDate, datePref), endLabel: displayDate(e.endDate ?? e.startDate, datePref) }))}
+        />
+      )}
+
+      {/* आकर्षक Persisted Entry Workspace (Unit Plan) — Save वा Cancel नगरेसम्म रहिरहन्छ + Side Academic Calendar */}
+      {tab === "units" && csId && unitModal && unitModal.startInEdit && (
+        <div className="overflow-hidden rounded-2xl border-2 border-indigo-200 bg-white shadow-lg dark:border-indigo-500/40 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-indigo-600 to-violet-600 px-5 py-3.5 text-white">
+            <div>
+              <h2 className="text-base font-bold">
+                {unitModal.id ? tx("एकाइ योजना सम्पादन गर्नुहोस्", "Edit Unit Plan") : tx("नयाँ एकाइ योजना भर्नुहोस्", "Add New Unit Plan")}
+              </h2>
+              <p className="text-xs text-indigo-100">
+                {csLabel(csId)} · {tx("सेभ वा रद्द नगरेसम्म विवरण सुरक्षित रहन्छ।", "Data stays saved until you Save or Cancel.")}
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-white/15 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-white/25">
+                <input
+                  type="checkbox"
+                  checked={showCalSide}
+                  onChange={(e) => setShowCalSide(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-white/50 text-indigo-600"
+                />
+                <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
+                {tx("शैक्षिक क्यालेन्डर हेर्नुहोस्", "View Academic Calendar")}
+              </label>
+              <button type="button" onClick={() => setUnitModal(null)} className="rounded-lg p-1 text-white/85 hover:bg-white/15 hover:text-white" aria-label={tx("बन्द गर्नुहोस्", "Close")}>
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+          </div>
+
+          <div className={`grid gap-5 p-5 ${showCalSide ? "lg:grid-cols-3" : "grid-cols-1"}`}>
+            <div className={showCalSide ? "lg:col-span-2" : ""}>
+              <UnitFormFields d={unitModal.draft} set={(nd) => setUnitModal({ ...unitModal, draft: nd })} errors={unitErr} offDates={offDates} weeklyOff={calendar.weeklyOff} defaultStartDate={nextUnitStartDate} />
+            </div>
+            {showCalSide && <CompactCalendarPanel items={calendar.items} state={calendar.state} datePref={datePref} />}
+          </div>
+
+          <div className="flex justify-end gap-2 border-t border-slate-200 bg-slate-50/80 px-5 py-3 dark:border-slate-700 dark:bg-slate-800/50">
+            <button type="button" className="btn-ghost" onClick={() => setUnitModal(null)} disabled={busy}>
+              {tx("रद्द", "Cancel")}
+            </button>
+            <button type="button" className="btn inline-flex items-center gap-1.5" onClick={() => void saveUnit()} disabled={busy}>
+              <Save className="h-4 w-4" aria-hidden="true" />
+              {busy ? tx("सेभ हुँदैछ…", "Saving…") : tx("सेभ गर्नुहोस्", "Save Unit")}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* आकर्षक Persisted Entry Workspace (Daily Lesson Plan) — Side Academic Calendar सहित */}
+      {tab === "lessons" && csId && lessonModal && lessonModal.startInEdit && (
+        <div className="overflow-hidden rounded-2xl border-2 border-indigo-200 bg-white shadow-lg dark:border-indigo-500/40 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-indigo-600 to-violet-600 px-5 py-3.5 text-white">
+            <div>
+              <h2 className="text-base font-bold">
+                {lessonModal.id ? tx("दैनिक पाठ योजना सम्पादन", "Edit Daily Lesson Plan") : tx("नयाँ दैनिक पाठ योजना भर्नुहोस्", "Add New Daily Lesson Plan")}
+              </h2>
+              <p className="text-xs text-indigo-100">{csLabel(csId)}</p>
+            </div>
+            <div className="flex items-center gap-3">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/25">
+                <input
+                  type="checkbox"
+                  checked={showCalSide}
+                  onChange={(e) => setShowCalSide(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-white/50 text-indigo-600"
+                />
+                <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
+                {tx("शैक्षिक क्यालेन्डर हेर्नुहोस्", "View Academic Calendar")}
+              </label>
+              <button type="button" onClick={() => setLessonModal(null)} className="rounded-lg p-1 text-white/85 hover:bg-white/15 hover:text-white" aria-label={tx("बन्द गर्नुहोस्", "Close")}>
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+          </div>
+
+          <div className={`grid gap-5 p-5 ${showCalSide ? "lg:grid-cols-3" : "grid-cols-1"}`}>
+            <div className={showCalSide ? "lg:col-span-2" : ""}>
+              <LessonFormFields d={lessonModal.draft} set={(nd) => setLessonModal({ ...lessonModal, draft: nd })} units={plan.units} errors={lessonErr} />
+            </div>
+            {showCalSide && <CompactCalendarPanel items={calendar.items} state={calendar.state} datePref={datePref} />}
+          </div>
+
+          <div className="flex justify-end gap-2 border-t border-slate-200 bg-slate-50/80 px-5 py-3 dark:border-slate-700 dark:bg-slate-800/50">
+            <button type="button" className="btn-ghost" onClick={() => setLessonModal(null)} disabled={busy}>
+              {tx("रद्द", "Cancel")}
+            </button>
+            <button type="button" className="btn inline-flex items-center gap-1.5" onClick={() => void saveLesson()} disabled={busy}>
+              <Save className="h-4 w-4" aria-hidden="true" />
+              {busy ? tx("सेभ हुँदैछ…", "Saving…") : tx("सेभ गर्नुहोस्", "Save Lesson Plan")}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* फारामको तल: पहिले भरेका एकाइहरूको सम्पूर्ण विवरण सहितको तेर्सो तालिका */}
+      {tab === "units" && csId && (
+        <section className="space-y-3">
+          {filteredUnits.length === 0 && !plan.loading && (
+            <div className="card flex flex-col items-center gap-3 py-12 text-center">
+              <p className="card-title">{tx("अहिलेसम्म कुनै एकाइ योजना छैन", "No unit plans yet")}</p>
+              <p className="helper max-w-xs">{tx("माथिको \"नयाँ एकाइ थप्नुहोस्\" वा \"Excel अपलोड\" बटन प्रयोग गर्नुहोस्।", "Use \"Add Unit\" or \"Upload Excel\" above to get started.")}</p>
+            </div>
+          )}
+
+          {filteredUnits.length > 0 && (
             <>
-              <PlanTableDesktop rows={listRows} onOpen={(r) => r.kind === "unit" ? openUnit(plan.units.find((u) => u.id === r.id)!, false) : openLesson(plan.lessons.find((l) => l.id === r.id)!, false)} />
-              <PlanCardMobile rows={listRows} onOpen={(r) => r.kind === "unit" ? openUnit(plan.units.find((u) => u.id === r.id)!, false) : openLesson(plan.lessons.find((l) => l.id === r.id)!, false)} />
+              <div className="hidden overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900 md:block">
+                <table className="tbl text-sm">
+                  <thead>
+                    <tr>
+                      <th className="w-14">{tx("एकाइ", "Unit")}</th>
+                      <th>{tx("शीर्षक", "Title")}</th>
+                      <th>{tx("मुख्य विषयवस्तु", "Main Topics")}</th>
+                      <th className="text-right">LH</th>
+                      <th className="whitespace-nowrap">{tx("अवधि", "Duration")}</th>
+                      <th>{tx("विधि र सामग्री", "Methods & Materials")}</th>
+                      <th>{tx("मूल्याङ्कन", "Assessment")}</th>
+                      <th>{tx("स्थिति", "Status")}</th>
+                      <th className="text-right">{tx("कार्य", "Actions")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredUnits.map((u) => (
+                      <tr
+                        key={u.id}
+                        onDoubleClick={() => openUnit(u, false)}
+                        title={tx("हेर्न डबल-क्लिक गर्नुहोस्", "Double-click to view")}
+                        className="cursor-pointer hover:bg-indigo-50/40 dark:hover:bg-slate-800/60"
+                      >
+                        <td className="num font-bold text-indigo-700 dark:text-indigo-300">#{u.unitNo}</td>
+                        <td className="min-w-[10rem] font-semibold text-slate-900 dark:text-slate-100">{u.title}</td>
+                        <td className="max-w-xs whitespace-pre-wrap text-xs text-slate-600 dark:text-slate-300">{u.topics || "—"}</td>
+                        <td className="num text-right font-semibold">{u.plannedLh}</td>
+                        <td className="num whitespace-nowrap text-xs">
+                          {u.startDate ? displayDate(u.startDate, datePref) : "—"}
+                          {u.endDate ? ` – ${displayDate(u.endDate, datePref)}` : ""}
+                        </td>
+                        <td className="max-w-[12rem] whitespace-pre-wrap text-xs text-slate-600 dark:text-slate-300">
+                          {[u.methods, u.materials].filter(Boolean).join(" / ") || "—"}
+                        </td>
+                        <td className="max-w-[10rem] whitespace-pre-wrap text-xs text-slate-600 dark:text-slate-300">{u.assessment || "—"}</td>
+                        <td><PlanStatusBadge status={u.status} /></td>
+                        <td onDoubleClick={(e) => e.stopPropagation()} className="whitespace-nowrap text-right">
+                          <div className="inline-flex items-center gap-1">
+                            {unitActions(u).map((a) => (
+                              <button
+                                key={a.key}
+                                type="button"
+                                onClick={a.onClick}
+                                className={`rounded-md px-2 py-1 text-xs font-medium transition-colors ${
+                                  a.danger
+                                    ? "text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                                    : "text-indigo-700 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-950/50"
+                                }`}
+                              >
+                                {a.label}
+                              </button>
+                            ))}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <PlanCardMobile rows={unitRowsMobile} onOpen={(r) => openUnit(plan.units.find((u) => u.id === r.id)!, false)} />
             </>
           )}
         </section>
       )}
 
-      {tab === "blended" && csId && (
-        <BlendedTab csId={csId} csLabel={csLabel(csId)} campusName={campusName} units={plan.units} canApprove={canApprove} search={search} />
+      {/* दैनिक पाठ योजनाको तेर्सो तालिका */}
+      {tab === "lessons" && csId && (
+        <section className="space-y-3">
+          {filteredLessons.length === 0 && !plan.loading && (
+            <div className="card flex flex-col items-center gap-3 py-12 text-center">
+              <p className="card-title">{tx("अहिलेसम्म कुनै पाठ योजना छैन", "No lesson plans yet")}</p>
+              <p className="helper max-w-xs">{tx("माथिको \"नयाँ पाठ योजना\" बटनबाट सुरु गर्नुहोस्।", "Click \"New Lesson Plan\" above to add one.")}</p>
+            </div>
+          )}
+
+          {filteredLessons.length > 0 && (
+            <>
+              <div className="hidden overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900 md:block">
+                <table className="tbl text-sm">
+                  <thead>
+                    <tr>
+                      <th className="whitespace-nowrap">{tx("मिति", "Date")}</th>
+                      <th>{tx("पाठको शीर्षक", "Lesson Title")}</th>
+                      <th>{tx("उद्देश्य", "Objectives")}</th>
+                      <th className="text-right">LH</th>
+                      <th>{tx("सामग्री", "Resources")}</th>
+                      <th>{tx("मूल्याङ्कन", "Assessment")}</th>
+                      <th>{tx("स्थिति", "Status")}</th>
+                      <th className="text-right">{tx("कार्य", "Actions")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredLessons.map((l) => (
+                      <tr
+                        key={l.id}
+                        onDoubleClick={() => openLesson(l, false)}
+                        title={tx("हेर्न डबल-क्लिक गर्नुहोस्", "Double-click to view")}
+                        className="cursor-pointer hover:bg-indigo-50/40 dark:hover:bg-slate-800/60"
+                      >
+                        <td className="num whitespace-nowrap text-xs">{displayDate(l.planDate, datePref)}</td>
+                        <td className="font-semibold text-slate-900 dark:text-slate-100">{l.title}</td>
+                        <td className="max-w-xs truncate text-xs text-slate-600 dark:text-slate-300">{l.objectives || "—"}</td>
+                        <td className="num text-right font-semibold">{l.lh}</td>
+                        <td className="max-w-[10rem] truncate text-xs text-slate-600 dark:text-slate-300">{l.resources || "—"}</td>
+                        <td className="max-w-[10rem] truncate text-xs text-slate-600 dark:text-slate-300">{l.assessment || "—"}</td>
+                        <td><PlanStatusBadge status={l.status} /></td>
+                        <td onDoubleClick={(e) => e.stopPropagation()} className="whitespace-nowrap text-right">
+                          <div className="inline-flex items-center gap-1">
+                            {lessonActions(l).map((a) => (
+                              <button
+                                key={a.key}
+                                type="button"
+                                onClick={a.onClick}
+                                className={`rounded-md px-2 py-1 text-xs font-medium transition-colors ${
+                                  a.danger
+                                    ? "text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                                    : "text-indigo-700 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-950/50"
+                                }`}
+                              >
+                                {a.label}
+                              </button>
+                            ))}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <PlanCardMobile rows={lessonRowsMobile} onOpen={(r) => openLesson(plan.lessons.find((l) => l.id === r.id)!, false)} />
+            </>
+          )}
+        </section>
       )}
 
-      {tab === "units" && csId && <AcademicCalendarTable csId={csId} />}
+      {/* Blended Tab */}
+      {tab === "blended" && csId && (
+        <BlendedTab
+          csId={csId}
+          csLabel={csLabel(csId)}
+          campusName={campusName}
+          units={plan.units}
+          calendarItems={calendar.items}
+          calendarState={calendar.state}
+          canApprove={canApprove}
+          search={search}
+        />
+      )}
 
+      {/* Annual Plan View Modal (Print / Word / Excel यहाँ भित्र मात्र) */}
       {annualOpen && csId && (
         <RecordModal
           open
-          title={tx("वार्षिक शिक्षण योजना", "Annual teaching plan")}
+          title={tx("वार्षिक शिक्षण योजना", "Annual Teaching Plan")}
           onClose={() => setAnnualOpen(false)}
           viewContent={
             <AnnualPlanDocument
               campusName={campusName}
-              campusAddress={org?.address ?? ""}
-              title={`${csLabel(csId)} (${cal.yearName ?? ""})`}
+              campusAddress={campusAddress}
+              departmentName={selected ? pick(selected.departmentNameNe, selected.departmentNameEn) : ""}
+              programName={selected?.programNameNe ? pick(selected.programNameNe, selected.programNameEn) : ""}
+              title={`${csLabel(csId)}${cal.yearName ? ` (${cal.yearName})` : ""}`}
               teacherName={sign.teacher}
               totalLh={selected?.totalLh ?? 0}
               units={plan.units}
@@ -352,60 +1010,145 @@ export default function Plans() {
               datePref={datePref}
               onExcel={(withCal) => downloadExcel(annualExport(withCal), "annual-plan")}
               onWord={(withCal) => downloadWord(annualExport(withCal), "annual-plan")}
+              onSubmitAll={
+                draftUnitsCount > 0
+                  ? () =>
+                      void run(
+                        () => plan.submitAllDraftUnits(),
+                        tx("वार्षिक योजना स्वीकृतिका लागि पेस गरियो", "Annual plan submitted for approval")
+                      )
+                  : undefined
+              }
+              submitting={busy}
             />
           }
         />
       )}
 
+      {/* Excel Upload Modal */}
+      <PlanExcelImportModal
+        open={excelOpen}
+        startUnitNo={plan.units.length + 1}
+        subjectLabel={csLabel(csId)}
+        onClose={() => setExcelOpen(false)}
+        onImport={(rows) =>
+          run(
+            () => plan.bulkInsertUnits(rows),
+            tx(`${rows.length} एकाइ सफलतापूर्वक आयात गरियो`, `Imported ${rows.length} units successfully`)
+          )
+        }
+      />
+
+      {/* Copy Previous Year Annual Plan Modal */}
+      <CopyPreviousPlanModal
+        open={copyOpen}
+        currentCsId={csId}
+        currentSubjectLabel={csLabel(csId)}
+        defaultStartDate={anchorStartDate}
+        offDates={offDates}
+        weeklyOff={calendar.weeklyOff}
+        onClose={() => setCopyOpen(false)}
+        onCopy={(rows) =>
+          run(
+            () => plan.bulkInsertUnits(rows),
+            tx(`अघिल्लो वर्षबाट ${rows.length} एकाइ सफलतापूर्वक सारियो`, `Copied ${rows.length} units from previous year`)
+          )
+        }
+      />
+
+      {/* Approvals Tab (Department Head / Admin) */}
       {tab === "approve" && (
         <section className="space-y-3">
-          <h2 className="section-title">{tx("स्वीकृति बाँकी", "Waiting for approval")}</h2>
-          {pending.length === 0 && <div className="card py-10 text-center"><p className="card-title">{tx("स्वीकृति बाँकी छैन", "Nothing waiting for approval")}</p></div>}
-          <ul className="space-y-3">
-            {pending.map((u) => (
-              <li key={u.id} className="card flex flex-wrap items-center justify-between gap-3">
-                <p className="card-title">{tx("एकाइ", "Unit")} {u.unit_no}: {u.title}</p>
-                <button type="button" onClick={() => void run(() => plan.setStatus("course_units", u.id, "approved"), tx("स्वीकृत भयो", "Approved"), { action: "approve", entityType: "course_unit", entityId: u.id, summary: "Unit approved" })} className="btn">{tx("स्वीकृत गर्नुहोस्", "Approve")}</button>
+          <div className="flex items-center justify-between">
+            <h2 className="section-title">{tx("स्वीकृति बाँकी योजनाहरू", "Plans Waiting for Approval")}</h2>
+            <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+              {pendingItems.length}
+            </span>
+          </div>
+          {pendingItems.length === 0 && (
+            <div className="card py-12 text-center">
+              <p className="card-title">{tx("स्वीकृति बाँकी छैन", "Nothing waiting for approval")}</p>
+            </div>
+          )}
+          <ul className="space-y-2.5">
+            {pendingItems.map((item) => (
+              <li
+                key={`${item.table}-${item.id}`}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900"
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                      {item.kindLabel}
+                    </span>
+                    <p className="font-semibold text-slate-900 dark:text-slate-100">{item.title}</p>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{item.subLabel}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void approvePendingItem(item, "draft")}
+                    className="btn-ghost inline-flex items-center gap-1 text-xs text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    {tx("फिर्ता पठाउनुहोस्", "Return")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void approvePendingItem(item, "approved")}
+                    className="btn inline-flex items-center gap-1 text-xs"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    {tx("स्वीकृत गर्नुहोस्", "Approve")}
+                  </button>
+                </div>
               </li>
             ))}
           </ul>
         </section>
       )}
 
-      {/* एकाइ: view / edit / नयाँ */}
-      {unitModal && (
+      {/* Unit View Modal (View-only Export inside modal) */}
+      {unitModal && !unitModal.startInEdit && unitModalRec && (
         <RecordModal
           open
-          startInEdit={unitModal.startInEdit}
-          title={unitModalRec ? `${tx("एकाइ", "Unit")} ${unitModal.draft.unitNo}: ${unitModal.draft.title}` : tx("नयाँ एकाइ", "New unit")}
+          startInEdit={false}
+          title={`${tx("एकाइ", "Unit")} ${unitModal.draft.unitNo}: ${unitModal.draft.title}`}
           onClose={() => setUnitModal(null)}
-          viewContent={unitModalRec ? <UnitView d={unitModal.draft} status={unitModalRec.status} datePref={datePref} /> : <div />}
-          editContent={<UnitFormFields d={unitModal.draft} set={(nd) => setUnitModal({ ...unitModal, draft: nd })} errors={unitErr} />}
-          canEdit={!unitModalRec || unitModalRec.status === "draft"}
-          canDelete={!!unitModalRec && unitModalRec.status === "draft"}
-          onDelete={() => { if (unitModalRec) { setUnitModal(null); void run(() => plan.remove("course_units", unitModalRec.id), tx("मेटियो", "Deleted"), { action: "delete", entityType: "course_unit", entityId: unitModalRec.id, summary: "Unit deleted" }); } }}
+          viewContent={<UnitView d={unitModal.draft} status={unitModalRec.status} datePref={datePref} />}
+          editContent={<UnitFormFields d={unitModal.draft} set={(nd) => setUnitModal({ ...unitModal, draft: nd })} errors={unitErr} offDates={offDates} weeklyOff={calendar.weeklyOff} defaultStartDate={nextUnitStartDate} />}
+          canEdit={unitModalRec.status === "draft"}
+          canDelete={unitModalRec.status === "draft"}
+          onDelete={() => {
+            setUnitModal(null);
+            void run(() => plan.remove("course_units", unitModalRec.id), tx("मेटियो", "Deleted"), { action: "delete", entityType: "course_unit", entityId: unitModalRec.id, summary: "Unit deleted" });
+          }}
           onSave={saveUnit}
           onCancel={() => setUnitModal(null)}
-          exportTable={unitModalRec ? unitExport(unitModal.draft, unitModalRec.status, exportCtx) : undefined}
+          exportTable={unitExport(unitModal.draft, unitModalRec.status, exportCtx)}
           exportName={`unit-${unitModal.draft.unitNo}`}
         />
       )}
 
-      {/* पाठ योजना: view / edit / नयाँ */}
-      {lessonModal && (
+      {/* Lesson View Modal (View-only Export inside modal) */}
+      {lessonModal && !lessonModal.startInEdit && lessonModalRec && (
         <RecordModal
           open
-          startInEdit={lessonModal.startInEdit}
-          title={lessonModalRec ? lessonModal.draft.title : tx("नयाँ पाठ योजना", "New lesson plan")}
+          startInEdit={false}
+          title={lessonModal.draft.title}
           onClose={() => setLessonModal(null)}
-          viewContent={lessonModalRec ? <LessonView d={lessonModal.draft} status={lessonModalRec.status} steps={lessonModal.draft.steps.split("\n").map((x) => x.trim()).filter(Boolean)} datePref={datePref} /> : <div />}
+          viewContent={<LessonView d={lessonModal.draft} status={lessonModalRec.status} steps={lessonModal.draft.steps.split("\n").map((x) => x.trim()).filter(Boolean)} datePref={datePref} />}
           editContent={<LessonFormFields d={lessonModal.draft} set={(nd) => setLessonModal({ ...lessonModal, draft: nd })} units={plan.units} errors={lessonErr} />}
-          canEdit={!lessonModalRec || lessonModalRec.status === "draft"}
-          canDelete={!!lessonModalRec && lessonModalRec.status === "draft"}
-          onDelete={() => { if (lessonModalRec) { setLessonModal(null); void run(() => plan.remove("lesson_plans", lessonModalRec.id), tx("मेटियो", "Deleted"), { action: "delete", entityType: "lesson_plan", entityId: lessonModalRec.id, summary: "Lesson plan deleted" }); } }}
+          canEdit={lessonModalRec.status === "draft"}
+          canDelete={lessonModalRec.status === "draft"}
+          onDelete={() => {
+            setLessonModal(null);
+            void run(() => plan.remove("lesson_plans", lessonModalRec.id), tx("मेटियो", "Deleted"), { action: "delete", entityType: "lesson_plan", entityId: lessonModalRec.id, summary: "Lesson plan deleted" });
+          }}
           onSave={saveLesson}
           onCancel={() => setLessonModal(null)}
-          exportTable={lessonModalRec ? lessonExport(lessonModal.draft, lessonModalRec.status, lessonModal.draft.steps.split("\n").map((x) => x.trim()).filter(Boolean), exportCtx) : undefined}
+          exportTable={lessonExport(lessonModal.draft, lessonModalRec.status, lessonModal.draft.steps.split("\n").map((x) => x.trim()).filter(Boolean), exportCtx)}
           exportName={`lesson-${lessonModal.draft.planDate}`}
         />
       )}

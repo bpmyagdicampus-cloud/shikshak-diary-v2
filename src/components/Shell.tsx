@@ -89,6 +89,7 @@ export default function Shell() {
       key: "reports", ne: "प्रतिवेदन", en: "Reports", icon: BarChart3, show: can.teacher || can.campusAdmin || can.deptHead || can.superAdmin,
       children: [
         { to: "/reports", ne: "मासिक कार्यसम्पादन प्रतिवेदन", en: "Monthly performance report", icon: BarChart3, show: can.teacher || can.campusAdmin || can.deptHead || can.superAdmin },
+        { to: "/reports/teachers", ne: "शिक्षक प्रतिवेदन (डायरी / योजना / गतिविधि)", en: "Teacher's reports", icon: Users, show: can.teacher || can.campusAdmin || can.deptHead || can.superAdmin },
         { to: "/audit", ne: "गतिविधि अभिलेख", en: "Audit logs", icon: ShieldCheck, show: canApprove },
       ],
     },
