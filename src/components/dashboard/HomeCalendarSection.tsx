@@ -84,7 +84,7 @@ export default function HomeCalendarSection() {
     for (const c of asRows<{ id: string; name: string; name_en: string | null }>(clsRes.data)) {
       classMap.set(c.id, pick(c.name, c.name_en));
     }
-    let rawData = evRes.data;
+    let rawData: unknown = evRes.data;
     if (evRes.error) {
       const fb = await supabase
         .from("calendar_events")

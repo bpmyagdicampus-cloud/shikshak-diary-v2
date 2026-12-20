@@ -7,6 +7,7 @@
 export interface CalEvent {
   id: string;
   title: string;
+  description?: string;
   eventType: string;
   startDate: string; // AD ISO
   endDate: string | null;
