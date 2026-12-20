@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { X, Megaphone, CalendarOff, GraduationCap, Bell, AlertTriangle, Users, Building2 } from "lucide-react";
 import { useT } from "../../lib/i18n";
 import { useAuthStore, selectCurrentMemberships } from "../../lib/store";
@@ -39,8 +40,8 @@ export function NoticeModalCard({
         ? tx("विभागका लागि", "For department")
         : tx("सबैका लागि", "For everyone");
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true">
+  const modal = (
+    <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true">
       <div className="w-full max-w-2xl overflow-hidden rounded-3xl bg-white shadow-2xl dark:bg-slate-900">
         {/* Dynamic colored header */}
         <div className={`relative bg-gradient-to-r ${meta.headerGradient} px-6 py-7 text-white sm:px-8`}>
@@ -96,6 +97,7 @@ export function NoticeModalCard({
       </div>
     </div>
   );
+  return typeof document !== "undefined" ? createPortal(modal, document.body) : modal;
 }
 
 /** Global auto-popup listener mounted inside Shell.tsx */

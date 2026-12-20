@@ -1,8 +1,9 @@
-import { CalendarDays, School, Clock, BookOpenCheck, Phone, Mail, Globe, Sun, Sunset, Moon, Sparkles } from "lucide-react";
+import { CalendarDays, School, Clock, BookOpenCheck, Phone, Mail, Globe, Sun, Sunset, Moon, Sparkles, Cloud, CloudRain, CloudLightning, CloudFog, MapPin } from "lucide-react";
 import { useT } from "../../lib/i18n";
-import { displayDate } from "../../lib/dates";
+import { displayDate, toNepaliDigits } from "../../lib/dates";
 import { useAuthStore } from "../../lib/store";
 import type { CampusInfo, TodayClass, ClassProgressRow, UpcomingEvent } from "../../hooks/useHomeExtras";
+import type { LocalWeather } from "../../hooks/useHomeDashboardExtras";
 import EmptyState from "../common/EmptyState";
 
 /** गृहपृष्ठका कार्डहरू: क्याम्पस कार्ड (समयअनुसार आकाश), आजका कक्षा, कक्षा प्रगति, आगामी कार्यक्रम */
@@ -44,20 +45,33 @@ function getSkyTheme(hour: number) {
   };
 }
 
+function WeatherIcon({ code }: { code: number }) {
+  const cls = "h-3.5 w-3.5 text-white/95";
+  if (code >= 95) return <CloudLightning className={cls} aria-hidden="true" />;
+  if (code >= 51 && code <= 82) return <CloudRain className={cls} aria-hidden="true" />;
+  if (code === 45 || code === 48) return <CloudFog className={cls} aria-hidden="true" />;
+  if (code >= 1 && code <= 3) return <Cloud className={cls} aria-hidden="true" />;
+  return <Sun className={cls} aria-hidden="true" />;
+}
+
 export function CampusCard({
   info,
   greeting,
   dateBs,
   dateAd,
   hour = new Date().getHours(),
+  weather = null,
 }: {
   info: CampusInfo | null;
   greeting: string;
   dateBs: string;
   dateAd?: string;
   hour?: number;
+  weather?: LocalWeather | null;
 }) {
-  const { tx, pick } = useT();
+  const { tx, pick, lang } = useT();
+  const bsShown = lang === "ne" ? toNepaliDigits(dateBs) : dateBs;
+  const tempShown = weather ? (lang === "ne" ? `${toNepaliDigits(weather.tempC)}°C` : `${weather.tempC}°C`) : "";
   const name = info ? pick(info.name, info.nameEn) : "";
   const address = info ? pick(info.address, info.addressEn) : "";
   const sky = getSkyTheme(hour);
@@ -109,12 +123,21 @@ export function CampusCard({
             {sky.key === "evening" && <Sunset className="h-4 w-4 text-amber-200 sky-glow-text" aria-hidden="true" />}
             {sky.key === "night" && <Moon className="h-4 w-4 text-indigo-200 sky-glow-text" aria-hidden="true" />}
           </div>
-          <p className="sky-glow-text relative z-10 mt-1 text-xl font-bold tracking-wide num">{dateBs}</p>
+          <p className="sky-glow-text relative z-10 mt-1 text-xl font-bold tracking-wide num">{bsShown}</p>
           {dateAd && (
             <p className="relative z-10 mt-0.5 flex items-center gap-1 text-[11px] text-white/80 num">
               <Sparkles className="h-3 w-3 opacity-80" aria-hidden="true" />
               <span>{tx("ई.सं.", "AD")} {dateAd}</span>
             </p>
+          )}
+          {weather && (
+            <div className="relative z-10 mt-2 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white/95 backdrop-blur-sm">
+              <WeatherIcon code={weather.weatherCode} />
+              <span className="num font-semibold">{tempShown}</span>
+              <span className="opacity-70">·</span>
+              <MapPin className="h-3 w-3 opacity-80" aria-hidden="true" />
+              <span className="max-w-[7.5rem] truncate">{weather.place}</span>
+            </div>
           )}
         </div>
       </div>
