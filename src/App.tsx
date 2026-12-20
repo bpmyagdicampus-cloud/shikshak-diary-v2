@@ -26,6 +26,8 @@ const AuditLogs = lazy(() => import("./pages/AuditLogs"));
 const Reports = lazy(() => import("./pages/Reports"));
 const Records = lazy(() => import("./pages/Records"));
 const SqcPortal = lazy(() => import("./pages/SqcPortal"));
+const SqcTeacherComparison = lazy(() => import("./pages/SqcTeacherComparison"));
+const DailyClassRoutine = lazy(() => import("./pages/DailyClassRoutine"));
 const DepartmentQaa = lazy(() => import("./pages/DepartmentQaa"));
 const Notices = lazy(() => import("./pages/Notices"));
 
@@ -94,6 +96,8 @@ export default function App() {
         <Route path="setup/annual-calendar" element={<RequireRole ok={can.campusAdmin}><AnnualCalendar /></RequireRole>} />
         <Route path="department/academic-calendar" element={<RequireRole ok={can.campusAdmin || can.deptHead || can.teacher}><AcademicCalendar /></RequireRole>} />
         <Route path="department/quality" element={<RequireRole ok={can.campusAdmin || can.deptHead || can.teacher || can.superAdmin}><DepartmentQaa /></RequireRole>} />
+        <Route path="department/sqc-comparison" element={<RequireRole ok={can.campusAdmin || can.deptHead || can.superAdmin}><SqcTeacherComparison /></RequireRole>} />
+        <Route path="department/routine" element={<RequireRole ok={can.student || can.teacher || can.deptHead || can.campusAdmin || can.superAdmin}><DailyClassRoutine /></RequireRole>} />
         <Route path="plans" element={<RequireRole ok={can.teacher || can.deptHead || can.campusAdmin}><Plans /></RequireRole>} />
         <Route path="diary" element={<RequireRole ok={can.teacher}><Diary /></RequireRole>} />
         <Route path="students" element={<RequireRole ok={can.campusAdmin || can.deptHead}><Students /></RequireRole>} />

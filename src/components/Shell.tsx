@@ -110,7 +110,9 @@ export default function Shell() {
       key: "department", ne: "विभाग व्यवस्थापन", en: "Department management", icon: Layers, show: can.campusAdmin || can.deptHead || can.teacher,
       children: [
         { to: "/department/academic-calendar", ne: "शैक्षिक कार्यतालिका", en: "Academic calendar", icon: CalendarDays, show: true },
+        { to: "/department/routine", ne: "दैनिक कक्षा तालिका (रूटिन)", en: "Daily class routine", icon: CalendarRange, show: true },
         { to: "/department/quality", ne: "प्रशासनिक तथा गुणस्तर (QAA)", en: "Admin & quality (QAA)", icon: ShieldCheck, show: true },
+        { to: "/department/sqc-comparison", ne: "SQC बनाम शिक्षक डायरी तुलना", en: "SQC vs teacher diary", icon: BarChart3, show: can.campusAdmin || can.deptHead || can.superAdmin },
       ],
     },
     { key: "superadmins", ne: "सुपर एडमिन", en: "Super admins", icon: GraduationCap, show: can.superAdmin, to: "/superadmins" },
