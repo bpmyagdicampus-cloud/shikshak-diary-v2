@@ -34,3 +34,14 @@ export function displayDate(iso: string, pref: "bs" | "ad"): string {
 export function academicYearName(bsYear: number): string {
   return `${bsYear}/${String((bsYear + 1) % 100).padStart(2, "0")}`;
 }
+
+/** Convert ASCII digits 0-9 into Devanagari digits for Nepali UI display */
+export function toNepaliDigits(val: string | number): string {
+  return String(val).replace(/[0-9]/g, (d) => String.fromCharCode(0x0966 + Number(d)));
+}
+
+/** Display date with Nepali digits when pref=bs & lang=ne; English digits for AD */
+export function formatDateByLang(iso: string, pref: "bs" | "ad", lang: "ne" | "en"): string {
+  const s = displayDate(iso, pref);
+  return pref === "bs" && lang === "ne" ? toNepaliDigits(s) : s;
+}

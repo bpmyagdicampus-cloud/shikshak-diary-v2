@@ -12,8 +12,10 @@ import RecentDiary from "../components/dashboard/RecentDiary";
 import UpcomingPlans from "../components/dashboard/UpcomingPlans";
 import PendingReminders from "../components/dashboard/PendingReminders";
 import { usePendingReminders } from "../hooks/usePendingReminders";
-import { useCampusInfo, useTodayClasses, useClassProgress } from "../hooks/useHomeExtras";
-import { CampusCard, TodayClassesCard, ClassProgressCard } from "../components/dashboard/HomeWidgets";
+import { useCampusInfo, useTodayClasses } from "../hooks/useHomeExtras";
+import { useLocalWeather, useTeacherCourseSummary, useOpenSqcCount, useActiveLeavesNotice } from "../hooks/useHomeDashboardExtras";
+import { CampusCard } from "../components/dashboard/HomeWidgets";
+import TeacherHomeSection from "../components/dashboard/TeacherHomeSection";
 import HomeCalendarSection from "../components/dashboard/HomeCalendarSection";
 
 /** गृहपृष्ठ: अभिवादन र मिति, KPI कार्ड, हालैका डायरी, र आगामी योजना (UI_RULES.md अनुसार) */
@@ -30,7 +32,10 @@ export default function Dashboard() {
   const userId = useAuthStore((s) => s.session?.user.id ?? null);
   const campus = useCampusInfo();
   const todayClasses = useTodayClasses(userId);
-  const progress = useClassProgress(userId);
+  const weather = useLocalWeather();
+  const courses = useTeacherCourseSummary(userId);
+  const openSqcCount = useOpenSqcCount();
+  const leaves = useActiveLeavesNotice();
 
   const hour = new Date().getHours();
   const greeting = hour >= 5 && hour < 12 ? tx("शुभ प्रभात", "Good morning") : hour >= 12 && hour < 17 ? tx("शुभ दिन", "Good afternoon") : hour >= 17 && hour < 20 ? tx("शुभ सन्ध्या", "Good evening") : tx("शुभ रात्रि", "Good night");
@@ -39,7 +44,7 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-6 sm:space-y-8">
-      <CampusCard info={campus} greeting={greeting} dateBs={displayDate(today, "bs")} dateAd={displayDate(today, "ad")} hour={hour} />
+      <CampusCard info={campus} greeting={greeting} dateBs={displayDate(today, "bs")} dateAd={displayDate(today, "ad")} hour={hour} weather={weather} />
 
       <DashboardHeader
         name={firstName}
@@ -82,10 +87,14 @@ export default function Dashboard() {
         loading={data.loading}
       />
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <ClassProgressCard rows={progress} loading={data.loading} />
-        <TodayClassesCard items={todayClasses} loading={data.loading} />
-      </div>
+      <TeacherHomeSection
+        showCoursePanel={can.teacher || courses.items.length > 0}
+        courses={courses}
+        todayClasses={todayClasses}
+        reminders={reminders.items}
+        openSqcCount={openSqcCount}
+        leaves={leaves}
+      />
 
       <HomeCalendarSection />
 

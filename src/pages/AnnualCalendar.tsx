@@ -17,7 +17,9 @@ import RecordModal from "../components/common/RecordModal";
 interface EventRow {
   id: string;
   title: string;
+  titleEn: string;
   description: string;
+  descriptionEn: string;
   startDate: string;
   endDate: string | null;
   teachingOff: boolean;
@@ -27,7 +29,9 @@ interface EventRow {
 
 interface Draft {
   title: string;
+  titleEn: string;
   description: string;
+  descriptionEn: string;
   startDate: string;
   multi: boolean;
   endDate: string;
@@ -43,13 +47,13 @@ const BS_MONTHS: { ne: string; en: string }[] = [
   { ne: "माघ", en: "Magh" }, { ne: "फागुन", en: "Falgun" }, { ne: "चैत", en: "Chaitra" },
 ];
 
-const blank = (): Draft => ({ title: "", description: "", startDate: todayIso(), multi: false, endDate: "", holiday: false, campusOpen: false, active: true });
+const blank = (): Draft => ({ title: "", titleEn: "", description: "", descriptionEn: "", startDate: todayIso(), multi: false, endDate: "", holiday: false, campusOpen: false, active: true });
 
 const SEL = "h-10 sm:h-9 rounded-lg border border-slate-300 bg-white px-3 text-base sm:text-sm";
 const CARD = "rounded-xl border border-slate-200 bg-white shadow-sm";
 
 export default function AnnualCalendar() {
-  const { tx, lang } = useT();
+  const { tx, lang, pick } = useT();
   const { can } = useAuth();
   const orgId = useAuthStore((s) => s.currentCampusId);
   const system = useActiveYearSystem(orgId);
@@ -68,16 +72,25 @@ export default function AnnualCalendar() {
   const load = useCallback(async () => {
     if (!orgId) return;
     setLoading(true);
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from("calendar_events")
-      .select("id,title,description:notes,start_date,end_date,teaching_off,campus_open,is_active")
+      .select("id,title,title_en,description:notes,description_en:notes_en,start_date,end_date,teaching_off,campus_open,is_active")
       .eq("org_id", orgId)
       .order("start_date");
+    if (error) {
+      const fb = await supabase
+        .from("calendar_events")
+        .select("id,title,description:notes,start_date,end_date,teaching_off,campus_open,is_active")
+        .eq("org_id", orgId)
+        .order("start_date");
+      data = fb.data as typeof data;
+      error = fb.error;
+    }
     if (error) toast.error(error.message);
     setRows(
-      asRows<{ id: string; title: string; description: string; start_date: string; end_date: string | null; teaching_off: boolean; campus_open: boolean; is_active: boolean }>(data).map((e) => ({
-        id: e.id, title: e.title, description: e.description, startDate: e.start_date, endDate: e.end_date,
-        teachingOff: e.teaching_off, campusOpen: e.campus_open, isActive: e.is_active,
+      asRows<{ id: string; title: string; title_en?: string | null; description: string; description_en?: string | null; start_date: string; end_date: string | null; teaching_off: boolean; campus_open: boolean; is_active: boolean }>(data).map((e) => ({
+        id: e.id, title: e.title, titleEn: e.title_en ?? "", description: e.description, descriptionEn: e.description_en ?? "",
+        startDate: e.start_date, endDate: e.end_date, teachingOff: e.teaching_off, campusOpen: e.campus_open, isActive: e.is_active,
       }))
     );
     const s = await supabase.from("campus_calendar_settings").select("weekly_off_days").eq("org_id", orgId).maybeSingle();
@@ -109,13 +122,13 @@ export default function AnnualCalendar() {
   });
 
   const calEvents: CalEvent[] = rows.filter((r) => r.isActive).map((r) => ({
-    id: r.id, title: r.title, eventType: r.teachingOff ? "holiday" : new RegExp("\u092a\u0930\u0940\u0915\u094d\u0937\u093e|exam", "i").test(r.title) ? "exam" : "event", startDate: r.startDate, endDate: r.endDate,
+    id: r.id, title: pick(r.title, r.titleEn || null), description: pick(r.description, r.descriptionEn || null), eventType: r.teachingOff ? "holiday" : new RegExp("\u092a\u0930\u0940\u0915\u094d\u0937\u093e|exam", "i").test(r.title) ? "exam" : "event", startDate: r.startDate, endDate: r.endDate,
     teachingOff: r.teachingOff, campusOpen: r.campusOpen,
   }));
 
   /* ---- सेभ / सम्पादन ---- */
   const validate = (d: Draft): string | null => {
-    if (!d.title.trim()) return tx("विषय (Topic) लेख्नुहोस्।", "Enter the topic name.");
+    if (!d.title.trim() && !d.titleEn.trim()) return tx("विषय (नेपाली वा अंग्रेजी) लेख्नुहोस्।", "Enter the topic name (Nepali or English).");
     if (!d.startDate) return tx("BS मिति छान्नुहोस्।", "Select the BS date.");
     if (d.multi && (!d.endDate || d.endDate < d.startDate)) return tx("अन्तिम मिति सुरुभन्दा पछि हुनुपर्छ।", "End date must be after the start date.");
     return null;
@@ -130,23 +143,44 @@ export default function AnnualCalendar() {
     }
     const d = modal.draft;
     const row = {
-      title: d.title.trim(),
+      title: d.title.trim() || d.titleEn.trim(),
+      title_en: d.titleEn.trim() || null,
       notes: d.description.trim(),
+      notes_en: d.descriptionEn.trim() || null,
       event_type: d.holiday ? "holiday" : "event",
       is_holiday: d.holiday,
       teaching_off: d.holiday,
       campus_open: d.campusOpen,
       is_active: d.active,
       start_date: d.startDate,
-      end_date: d.multi ? d.endDate : null,
+      end_date: d.multi && d.endDate ? d.endDate : null,
     };
     setBusy(true);
-    const ok = await writeOp(
-      () => (modal.id ? supabase.from("calendar_events").update(row).eq("id", modal.id) : supabase.from("calendar_events").insert({ ...row, org_id: orgId })),
-      modal.id ? tx("अपडेट भयो", "Updated") : tx("थपियो", "Added")
-    );
+    const baseRow = {
+      title: row.title,
+      notes: row.notes,
+      event_type: row.event_type,
+      is_holiday: row.is_holiday,
+      teaching_off: row.teaching_off,
+      campus_open: row.campus_open,
+      is_active: row.is_active,
+      start_date: row.start_date,
+      end_date: row.end_date,
+    };
+    const runSave = async () => {
+      const res = modal.id
+        ? await supabase.from("calendar_events").update(row).eq("id", modal.id)
+        : await supabase.from("calendar_events").insert({ ...row, org_id: orgId });
+      if (res.error && /title_en|notes_en|column/i.test(res.error.message)) {
+        return modal.id
+          ? supabase.from("calendar_events").update(baseRow).eq("id", modal.id)
+          : supabase.from("calendar_events").insert({ ...baseRow, org_id: orgId });
+      }
+      return res;
+    };
+    const ok = await writeOp(runSave, modal.id ? tx("अपडेट भयो", "Updated") : tx("थपियो", "Added"));
     setBusy(false);
-    if (ok) await load();
+    if (ok) { window.dispatchEvent(new Event("shikshak:calendar-updated")); await load(); }
     return ok;
   };
 
@@ -154,6 +188,7 @@ export default function AnnualCalendar() {
     setBusy(true);
     await writeOp(() => supabase.from("calendar_events").update({ is_active: !r.isActive }).eq("id", r.id), r.isActive ? tx("निष्क्रिय गरियो", "Deactivated") : tx("सक्रिय गरियो", "Activated"));
     setBusy(false);
+    window.dispatchEvent(new Event("shikshak:calendar-updated"));
     await load();
   };
 
@@ -169,7 +204,7 @@ export default function AnnualCalendar() {
   const openEdit = (r: EventRow) =>
     setModal({
       id: r.id,
-      draft: { title: r.title, description: r.description, startDate: r.startDate, multi: !!r.endDate && r.endDate !== r.startDate, endDate: r.endDate ?? "", holiday: r.teachingOff, campusOpen: r.campusOpen, active: r.isActive },
+      draft: { title: r.title, titleEn: r.titleEn, description: r.description, descriptionEn: r.descriptionEn, startDate: r.startDate, multi: !!r.endDate && r.endDate !== r.startDate, endDate: r.endDate ?? "", holiday: r.teachingOff, campusOpen: r.campusOpen, active: r.isActive },
     });
 
   const bsLabel = (iso: string) => {
@@ -184,7 +219,7 @@ export default function AnnualCalendar() {
   const form = (d: Draft, set: (nd: Draft) => void) => (
     <div className="space-y-5">
       <label className="flex items-center gap-3 text-sm font-medium text-slate-800">
-        <input type="checkbox" className="h-4 w-4" checked={d.multi} onChange={(e) => set({ ...d, multi: e.target.checked })} />
+        <input type="checkbox" className="h-4 w-4" checked={d.multi} onChange={(e) => set({ ...d, multi: e.target.checked, endDate: e.target.checked ? d.endDate : "" })} />
         {tx("धेरै दिन (मिति दायरा)", "Multiple days (date range)")}
       </label>
       <p className="-mt-3 helper">{tx("सुरु मितिदेखि अन्त्य मितिसम्म (जस्तै हिउँदे बिदा)।", "Covers every day from start to end date, e.g. winter vacation.")}</p>
@@ -194,15 +229,27 @@ export default function AnnualCalendar() {
         {d.multi && <BsDateInput label={tx("अन्त्य मिति *", "End date *")} value={d.endDate} onChange={(iso) => set({ ...d, endDate: iso })} />}
       </div>
 
-      <label className="block text-sm">
-        <span className="mb-1 block font-medium text-slate-800">{tx("विषय (Topic) *", "Topic name *")}</span>
-        <input className="field h-10 text-base sm:text-sm" placeholder={tx("जस्तै: वार्षिक खेलकुद, नतिजा वितरण दिवस", "e.g. Annual sports meet, Result distribution day")} value={d.title} onChange={(e) => set({ ...d, title: e.target.value })} />
-      </label>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium text-slate-800">{tx("विषय (नेपाली) *", "Topic (Nepali) *")}</span>
+          <input className="field h-10 text-base sm:text-sm" placeholder={tx("जस्तै: वार्षिक खेलकुद दिवस", "e.g. वार्षिक खेलकुद दिवस")} value={d.title} onChange={(e) => set({ ...d, title: e.target.value })} />
+        </label>
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium text-slate-800">{tx("विषय (अंग्रेजी)", "Topic (English)")}</span>
+          <input className="field h-10 text-base sm:text-sm" placeholder={tx("जस्तै: Annual Sports Day", "e.g. Annual Sports Day")} value={d.titleEn} onChange={(e) => set({ ...d, titleEn: e.target.value })} />
+        </label>
+      </div>
 
-      <label className="block text-sm">
-        <span className="mb-1 block font-medium text-slate-800">{tx("विवरण", "Description")}</span>
-        <textarea className="field min-h-20 text-base sm:text-sm" placeholder={tx("यो कार्यक्रमको थप विवरण (वैकल्पिक)", "Optional notes about this event")} value={d.description} onChange={(e) => set({ ...d, description: e.target.value })} />
-      </label>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium text-slate-800">{tx("विवरण (नेपाली)", "Description (Nepali)")}</span>
+          <textarea className="field min-h-20 text-base sm:text-sm" placeholder={tx("यो कार्यक्रमको थप विवरण (वैकल्पिक)", "Optional Nepali notes")} value={d.description} onChange={(e) => set({ ...d, description: e.target.value })} />
+        </label>
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium text-slate-800">{tx("विवरण (अंग्रेजी)", "Description (English)")}</span>
+          <textarea className="field min-h-20 text-base sm:text-sm" placeholder={tx("अंग्रेजीमा थप विवरण (वैकल्पिक)", "Optional English notes about this event")} value={d.descriptionEn} onChange={(e) => set({ ...d, descriptionEn: e.target.value })} />
+        </label>
+      </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
         <label className={`${CARD} flex cursor-pointer items-start gap-3 p-4`}>
@@ -310,8 +357,8 @@ export default function AnnualCalendar() {
                     <td className="px-3 py-2 text-slate-500">{i + 1}</td>
                     <td className="px-3 py-2 font-semibold text-slate-900 whitespace-nowrap">{fmtRange(r)}</td>
                     <td className="px-3 py-2 text-slate-600 whitespace-nowrap">{adLabel(r)}</td>
-                    <td className="px-3 py-2 text-slate-900">{r.title}</td>
-                    <td className="px-3 py-2 text-slate-600">{r.description || "—"}</td>
+                    <td className="px-3 py-2 text-slate-900">{pick(r.title, r.titleEn || null)}</td>
+                    <td className="px-3 py-2 text-slate-600">{pick(r.description, r.descriptionEn || null) || "—"}</td>
                     <td className="px-3 py-2">
                       {r.teachingOff ? <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-medium text-red-700">{tx("बिदा", "Holiday")}</span> : <span className="text-slate-400">—</span>}
                     </td>
@@ -341,12 +388,12 @@ export default function AnnualCalendar() {
               <div key={r.id} className={`${CARD} p-4`}>
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="text-sm font-semibold text-slate-900">{r.title}</div>
+                    <div className="text-sm font-semibold text-slate-900">{pick(r.title, r.titleEn || null)}</div>
                     <div className="mt-0.5 helper">{fmtRange(r)} · {adLabel(r)}</div>
                   </div>
                   <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${r.isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{r.isActive ? tx("सक्रिय", "Active") : tx("निष्क्रिय", "Inactive")}</span>
                 </div>
-                {r.description && <p className="mt-2 text-sm text-slate-600">{r.description}</p>}
+                {pick(r.description, r.descriptionEn || null) && <p className="mt-2 text-sm text-slate-600">{pick(r.description, r.descriptionEn || null)}</p>}
                 {canEdit && (
                   <div className="mt-3 flex gap-2">
                     <button type="button" onClick={() => openEdit(r)} className="h-10 flex-1 rounded-lg border border-slate-300 text-sm font-medium">{tx("सम्पादन", "Edit")}</button>
