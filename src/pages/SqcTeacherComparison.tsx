@@ -98,45 +98,49 @@ export default function SqcTeacherComparison() {
         diaryQuery = diaryQuery.lte("entry_date", toDate);
       }
 
-      const [sqcRes, diaryRes, csRes, assignRes] = await Promise.all([
+      const [sqcRes, diaryRes, csRes] = await Promise.all([
         sqcQuery,
         diaryQuery,
         supabase
           .from("class_subjects")
-          .select("id,classes(name),subjects(name)")
-          .eq("org_id", orgId),
-        supabase
-          .from("teacher_assignments")
-          .select("class_subject_id,profiles(full_name)")
+          .select("id,teacher_user_id,classes(name),subjects(name)")
           .eq("org_id", orgId),
       ]);
 
       if (sqcRes.error) throw sqcRes.error;
       if (diaryRes.error) throw diaryRes.error;
 
-      const csMeta = new Map<string, { className: string; subjectName: string }>();
-      asRows<{
+      const rawCs = asRows<{
         id: string;
+        teacher_user_id: string | null;
         classes: { name: string } | { name: string }[] | null;
         subjects: { name: string } | { name: string }[] | null;
-      }>(csRes.data).forEach((cs) => {
+      }>(csRes.data);
+
+      const csMeta = new Map<string, { className: string; subjectName: string }>();
+      rawCs.forEach((cs) => {
         const cls = Array.isArray(cs.classes) ? cs.classes[0]?.name ?? "" : cs.classes?.name ?? "";
         const sub = Array.isArray(cs.subjects) ? cs.subjects[0]?.name ?? "" : cs.subjects?.name ?? "";
         csMeta.set(cs.id, { className: cls, subjectName: sub });
       });
 
-      const teacherMap = new Map<string, string>();
-      if (!assignRes.error && assignRes.data) {
-        asRows<{
-          class_subject_id: string;
-          profiles: { full_name?: string } | { full_name?: string }[] | null;
-        }>(assignRes.data).forEach((a) => {
-          const p = Array.isArray(a.profiles) ? a.profiles[0] : a.profiles;
-          if (p?.full_name && !teacherMap.has(a.class_subject_id)) {
-            teacherMap.set(a.class_subject_id, p.full_name);
-          }
+      const teacherIds = Array.from(
+        new Set(rawCs.map((c) => c.teacher_user_id).filter((id): id is string => Boolean(id))),
+      );
+      const profMap = new Map<string, string>();
+      if (teacherIds.length > 0) {
+        const profRes = await supabase.from("profiles").select("id,full_name").in("id", teacherIds);
+        asRows<{ id: string; full_name: string | null }>(profRes.data).forEach((pr) => {
+          if (pr.full_name) profMap.set(pr.id, pr.full_name);
         });
       }
+
+      const teacherMap = new Map<string, string>();
+      rawCs.forEach((cs) => {
+        if (cs.teacher_user_id && profMap.has(cs.teacher_user_id)) {
+          teacherMap.set(cs.id, profMap.get(cs.teacher_user_id) ?? "");
+        }
+      });
 
       const map = new Map<string, { sqc: RawSqc[]; diary: RawDiary[]; date: string; csId: string }>();
       asRows<RawSqc>(sqcRes.data).forEach((s) => {
@@ -288,7 +292,7 @@ export default function SqcTeacherComparison() {
           <button type="button" className="btn-ghost text-xs" disabled={!filtered.length} onClick={() => downloadExcel(exportData(), "sqc-vs-teacher-diary")}>
             <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" /> Excel
           </button>
-          <button type="button" className="btn-primary text-xs" disabled={!filtered.length} onClick={() => printOrPdf(exportData())}>
+          <button type="button" className="btn text-xs" disabled={!filtered.length} onClick={() => printOrPdf(exportData())}>
             <Printer className="h-3.5 w-3.5" aria-hidden="true" /> {tx("छाप्नुहोस् / PDF", "Print / PDF")}
           </button>
         </div>

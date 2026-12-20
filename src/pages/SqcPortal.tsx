@@ -13,6 +13,7 @@ import RecordActionsBar from "../components/common/RecordActionsBar";
 import SqcPeriodTimesSetup from "../components/sqc/SqcPeriodTimesSetup";
 import SqcReportsView from "../components/sqc/SqcReportsView";
 import SqcSummaryView from "../components/sqc/SqcSummaryView";
+import SqcTodayChecklist from "../components/sqc/SqcTodayChecklist";
 import {
   useSqc,
   type SqcIssueCategory,
@@ -76,8 +77,10 @@ export default function SqcPortal() {
       setScheduledStart(found.startTime);
       setScheduledEnd(found.endTime);
       setTimeSourceNote(
-        found.isOverride
+        found.source === "program"
           ? tx("कार्यक्रम अनुसारको समय स्वतः भरियो", "Program-specific time auto-filled")
+          : found.source === "routine"
+          ? tx("दैनिक कक्षा तालिका (रूटिन) बाट समय स्वतः भरियो", "Auto-filled from Daily Class Routine")
           : tx("सबैका लागि डिफल्ट समय स्वतः भरियो", "Default schedule auto-filled"),
       );
     } else {
@@ -242,17 +245,17 @@ export default function SqcPortal() {
 
       {/* 4 Main Tabs */}
       <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2 dark:border-slate-700 print:hidden">
-        <button type="button" onClick={() => setTab("new")} className={tab === "new" ? "btn-primary" : "btn-ghost"}>
+        <button type="button" onClick={() => setTab("new")} className={tab === "new" ? "btn" : "btn-ghost"}>
           <ClipboardCheck className="h-4 w-4" aria-hidden="true" /> {tx("नयाँ रेकर्ड", "New record")}
         </button>
-        <button type="button" onClick={() => setTab("reports")} className={tab === "reports" ? "btn-primary" : "btn-ghost"}>
+        <button type="button" onClick={() => setTab("reports")} className={tab === "reports" ? "btn" : "btn-ghost"}>
           <FileSpreadsheet className="h-4 w-4" aria-hidden="true" /> {tx("रिपोर्टहरू", "Reports")}
         </button>
-        <button type="button" onClick={() => setTab("summary")} className={tab === "summary" ? "btn-primary" : "btn-ghost"}>
+        <button type="button" onClick={() => setTab("summary")} className={tab === "summary" ? "btn" : "btn-ghost"}>
           <BarChart3 className="h-4 w-4" aria-hidden="true" /> {tx("सारांश", "Summary")}
         </button>
         {canManage && (
-          <button type="button" onClick={() => setTab("setup")} className={tab === "setup" ? "btn-primary" : "btn-ghost"}>
+          <button type="button" onClick={() => setTab("setup")} className={tab === "setup" ? "btn" : "btn-ghost"}>
             <Settings2 className="h-4 w-4" aria-hidden="true" /> {tx("सेटअप", "Setup")}
           </button>
         )}
@@ -281,6 +284,14 @@ export default function SqcPortal() {
           </div>
 
           {newMode === "log" && canLogClass && (
+            <div className="space-y-4">
+              <SqcTodayChecklist
+                routineCards={sqc.routineCards}
+                options={sqc.options}
+                logs={sqc.logs}
+                onSaveLog={sqc.addLog}
+              />
+            
             <form onSubmit={submitLog} className="card space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-semibold">{tx("नयाँ कक्षा अनुगमन अभिलेख", "New class monitoring log")}</h2>
@@ -363,10 +374,11 @@ export default function SqcPortal() {
                 <input className="field sm:col-span-2" placeholder={tx("रचनात्मक / विशेष गतिविधिहरू", "Creative / special activities")} value={creativeActivities} onChange={(e) => setCreativeActivities(e.target.value)} />
                 <input className="field sm:col-span-2 lg:col-span-4" placeholder={tx("अन्य टिप्पणी / कैफियत (वैकल्पिक)", "Remarks (optional)")} value={remarks} onChange={(e) => setRemarks(e.target.value)} />
               </div>
-              <button type="submit" disabled={busy} className="btn-primary">
+              <button type="submit" disabled={busy} className="btn">
                 <Plus className="h-4 w-4" aria-hidden="true" /> {tx("अभिलेख सुरक्षित गर्नुहोस्", "Save SQC log")}
               </button>
             </form>
+            </div>
           )}
 
           {newMode === "issue" && (
@@ -399,7 +411,7 @@ export default function SqcPortal() {
                   <textarea className="field sm:col-span-2 lg:col-span-3 min-h-20" placeholder={tx("विस्तृत विवरण", "Detailed description")} value={description} onChange={(e) => setDescription(e.target.value)} />
                   <textarea className="field sm:col-span-2 lg:col-span-3 min-h-20" placeholder={tx("अपेक्षित समाधान / अनुरोध", "Requested solution")} value={requestedSolution} onChange={(e) => setRequestedSolution(e.target.value)} />
                 </div>
-                <button type="submit" disabled={busy} className="btn-primary">
+                <button type="submit" disabled={busy} className="btn">
                   <Plus className="h-4 w-4" aria-hidden="true" /> {tx("अनुरोध पेश गर्नुहोस्", "Submit request")}
                 </button>
               </form>
@@ -445,7 +457,7 @@ export default function SqcPortal() {
                             </button>
                             <button
                               type="button"
-                              className="btn-primary text-xs"
+                              className="btn text-xs"
                               onClick={async () => {
                                 const note = window.prompt(tx("समाधानको टिप्पणी लेख्नुहोस्:", "Enter resolution note:"), item.resolutionNote);
                                 if (note === null) return;

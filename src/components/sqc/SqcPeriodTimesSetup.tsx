@@ -221,7 +221,7 @@ export default function SqcPeriodTimesSetup({ classes, periodTimes, tableReady, 
             {tx("सबै कार्यक्रमका लागि एउटै डिफल्ट समय, कार्यक्रम अनुसार फरक समय, वा दैनिक कक्षा तालिका (Routine) बाट सीधै समय तान्नुहोस्।", "Set default times for all programs, override per program/class, or sync directly from a Daily Class Routine.")}
           </p>
         </div>
-        <button type="button" className="btn-primary text-xs" disabled={savingAll || !tableReady} onClick={handleSaveAll}>
+        <button type="button" className="btn text-xs" disabled={savingAll || !tableReady} onClick={handleSaveAll}>
           <Save className="h-4 w-4" aria-hidden="true" />
           {savingAll ? tx("सेभ हुँदैछ…", "Saving…") : tx("भरिएका सबै सेभ गर्नुहोस्", "Save all filled")}
         </button>
@@ -255,7 +255,7 @@ export default function SqcPeriodTimesSetup({ classes, periodTimes, tableReady, 
             type="button"
             disabled={syncingRoutine}
             onClick={handleSyncFromRoutine}
-            className="btn-primary py-1 text-xs"
+            className="btn py-1 text-xs"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${syncingRoutine ? "animate-spin" : ""}`} aria-hidden="true" />
             {tx("रूटिनको समय भर्नुहोस्", "Sync routine times")}

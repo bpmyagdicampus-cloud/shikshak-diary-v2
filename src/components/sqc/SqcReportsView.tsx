@@ -204,7 +204,7 @@ export default function SqcReportsView({
             <button type="button" className="btn-ghost text-xs" disabled={!filtered.length} onClick={() => downloadExcel(buildExport(), "sqc-detailed-report")}>
               <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" /> Excel
             </button>
-            <button type="button" className="btn-primary text-xs" disabled={!filtered.length} onClick={() => printOrPdf(buildExport())}>
+            <button type="button" className="btn text-xs" disabled={!filtered.length} onClick={() => printOrPdf(buildExport())}>
               <Printer className="h-3.5 w-3.5" aria-hidden="true" /> {tx("छाप्नुहोस् / PDF", "Print / PDF")}
             </button>
           </div>
@@ -440,7 +440,7 @@ export default function SqcReportsView({
                 </div>
                 <div className="flex justify-end gap-2">
                   <button type="button" className="btn-ghost text-xs" onClick={() => setSelectedLog(null)}>{tx("बन्द गर्नुहोस्", "Close")}</button>
-                  <button type="button" className="btn-primary text-xs" disabled={savingResp} onClick={submitResponse}>
+                  <button type="button" className="btn text-xs" disabled={savingResp} onClick={submitResponse}>
                     <Save className="h-3.5 w-3.5" aria-hidden="true" /> {savingResp ? tx("सेभ हुँदैछ…", "Saving…") : tx("प्रतिक्रिया सेभ गर्नुहोस्", "Save response")}
                   </button>
                 </div>

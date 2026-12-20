@@ -111,6 +111,7 @@ export default function Shell() {
       children: [
         { to: "/department/academic-calendar", ne: "शैक्षिक कार्यतालिका", en: "Academic calendar", icon: CalendarDays, show: true },
         { to: "/department/routine", ne: "दैनिक कक्षा तालिका (रूटिन)", en: "Daily class routine", icon: CalendarRange, show: true },
+        { to: "/classes", ne: "विभागका कक्षा र सेक्सन", en: "Department classes & sections", icon: BookMarked, show: can.deptHead || can.campusAdmin },
         { to: "/department/quality", ne: "प्रशासनिक तथा गुणस्तर (QAA)", en: "Admin & quality (QAA)", icon: ShieldCheck, show: true },
         { to: "/department/sqc-comparison", ne: "SQC बनाम शिक्षक डायरी तुलना", en: "SQC vs teacher diary", icon: BarChart3, show: can.campusAdmin || can.deptHead || can.superAdmin },
       ],

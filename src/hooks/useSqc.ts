@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { useAuthStore } from "../lib/store";
 import { asRows } from "../lib/crud";
+import { parseSlotSpan } from "../lib/routineHelpers";
 
 export type TeacherStatus = "taught" | "not_taught" | "substitute" | "holiday" | "cancelled";
 export type SqcIssueCategory = "teaching" | "punctuality" | "syllabus" | "resources" | "environment" | "other";
@@ -35,6 +36,24 @@ export interface SqcPeriodTimeRow {
   endTime: string;
 }
 
+export interface RoutinePeriodCard {
+  rowId: string;
+  slotId: string;
+  periodNo: number;
+  classId: string | null;
+  sectionId: string | null;
+  classSubjectId: string | null;
+  yearLabel: string;
+  groupLabel: string;
+  timeRange: string;
+  start24: string;
+  end24: string;
+  subjectName: string;
+  codeNo: string;
+  roomNo: string;
+  teacherName: string;
+}
+
 export interface SqcLogRow {
   id: string;
   orgId: string;
@@ -54,6 +73,7 @@ export interface SqcLogRow {
   creativeActivities: string;
   qualityRating: number | null;
   remarks: string;
+  issueNote: string;
   adminResponse: string;
   responsiblePerson: string;
   actionTaken: string;
@@ -96,6 +116,7 @@ export interface SqcLogDraft {
   creativeActivities: string;
   qualityRating: number;
   remarks: string;
+  issueNote?: string;
 }
 
 export interface SqcIssueDraft {
@@ -134,6 +155,7 @@ interface RawSqcLog {
   creative_activities: string;
   quality_rating: number | null;
   remarks: string;
+  issue_note?: string | null;
   admin_response?: string | null;
   responsible_person?: string | null;
   action_taken?: string | null;
@@ -169,6 +191,7 @@ export function useSqc() {
   const [options, setOptions] = useState<SqcClassOption[]>([]);
   const [classes, setClasses] = useState<SqcClassItem[]>([]);
   const [periodTimes, setPeriodTimes] = useState<SqcPeriodTimeRow[]>([]);
+  const [routineCards, setRoutineCards] = useState<RoutinePeriodCard[]>([]);
   const [periodTableReady, setPeriodTableReady] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -180,13 +203,14 @@ export function useSqc() {
       setOptions([]);
       setClasses([]);
       setPeriodTimes([]);
+      setRoutineCards([]);
       setLoading(false);
       return;
     }
     setLoading(true);
     setError(null);
     try {
-      const [logsRes, issuesRes, csRes, secRes, clsRes, assignRes, ptRes] = await Promise.all([
+      const [logsRes, issuesRes, csRes, secRes, clsRes, ptRes, rtRes] = await Promise.all([
         supabase
           .from("sqc_logs")
           .select("*")
@@ -202,7 +226,7 @@ export function useSqc() {
           .limit(300),
         supabase
           .from("class_subjects")
-          .select("id,class_id,classes(name),subjects(name)")
+          .select("id,class_id,teacher_user_id,classes(name),subjects(name)")
           .eq("org_id", orgId)
           .is("archived_at", null),
         supabase
@@ -217,14 +241,15 @@ export function useSqc() {
           .is("archived_at", null)
           .order("name"),
         supabase
-          .from("teacher_assignments")
-          .select("class_subject_id,section_id,teacher_user_id,profiles(full_name)")
-          .eq("org_id", orgId),
-        supabase
           .from("sqc_period_times")
           .select("id,org_id,class_id,period_no,start_time,end_time")
           .eq("org_id", orgId)
           .order("period_no"),
+        supabase
+          .from("daily_routines")
+          .select("id")
+          .eq("org_id", orgId)
+          .eq("is_active", true),
       ]);
 
       if (logsRes.error) throw logsRes.error;
@@ -250,6 +275,7 @@ export function useSqc() {
           creativeActivities: r.creative_activities,
           qualityRating: r.quality_rating,
           remarks: r.remarks,
+          issueNote: r.issue_note ?? "",
           adminResponse: r.admin_response ?? "",
           responsiblePerson: r.responsible_person ?? "",
           actionTaken: r.action_taken ?? "",
@@ -305,23 +331,23 @@ export function useSqc() {
         );
       }
 
-      // Teacher lookup map (gracefully empty if query fails or table missing)
-      const teacherMap = new Map<string, { id: string; name: string }>();
-      if (!assignRes.error && assignRes.data) {
-        asRows<{
-          class_subject_id: string;
-          section_id: string | null;
-          teacher_user_id: string;
-          profiles: { full_name?: string } | { full_name?: string }[] | null;
-        }>(assignRes.data).forEach((a) => {
-          const prof = Array.isArray(a.profiles) ? a.profiles[0] : a.profiles;
-          const name = prof?.full_name ?? "";
-          if (a.section_id) {
-            teacherMap.set(`${a.class_subject_id}|${a.section_id}`, { id: a.teacher_user_id, name });
-          }
-          if (!teacherMap.has(a.class_subject_id)) {
-            teacherMap.set(a.class_subject_id, { id: a.teacher_user_id, name });
-          }
+      // Resolve teacher names from class_subjects.teacher_user_id + profiles
+      const rawCs = asRows<{
+        id: string;
+        class_id: string;
+        teacher_user_id: string | null;
+        classes: { name: string } | { name: string }[] | null;
+        subjects: { name: string } | { name: string }[] | null;
+      }>(csRes.data);
+
+      const teacherIds = Array.from(
+        new Set(rawCs.map((c) => c.teacher_user_id).filter((id): id is string => Boolean(id))),
+      );
+      const teacherNameMap = new Map<string, string>();
+      if (teacherIds.length > 0) {
+        const profRes = await supabase.from("profiles").select("id,full_name").in("id", teacherIds);
+        asRows<{ id: string; full_name: string | null }>(profRes.data).forEach((p) => {
+          if (p.full_name) teacherNameMap.set(p.id, p.full_name);
         });
       }
 
@@ -333,17 +359,12 @@ export function useSqc() {
       });
 
       const opts: SqcClassOption[] = [];
-      asRows<{
-        id: string;
-        class_id: string;
-        classes: { name: string } | { name: string }[] | null;
-        subjects: { name: string } | { name: string }[] | null;
-      }>(csRes.data).forEach((cs) => {
+      rawCs.forEach((cs) => {
         const clsName = Array.isArray(cs.classes) ? cs.classes[0]?.name ?? "" : cs.classes?.name ?? "";
         const subName = Array.isArray(cs.subjects) ? cs.subjects[0]?.name ?? "" : cs.subjects?.name ?? "";
+        const tName = cs.teacher_user_id ? teacherNameMap.get(cs.teacher_user_id) ?? "" : "";
         const secs = sectionsByClass.get(cs.class_id) ?? [];
         secs.forEach((sec) => {
-          const teacher = teacherMap.get(`${cs.id}|${sec.id}`) ?? teacherMap.get(cs.id);
           opts.push({
             classSubjectId: cs.id,
             sectionId: sec.id,
@@ -351,13 +372,102 @@ export function useSqc() {
             className: clsName,
             sectionName: sec.name,
             subjectName: subName,
-            teacherUserId: teacher?.id ?? null,
-            teacherName: teacher?.name ?? "",
+            teacherUserId: cs.teacher_user_id,
+            teacherName: tName,
             label: `${clsName} (${sec.name}) · ${subName}`,
           });
         });
       });
       setOptions(opts);
+
+      // Load active Daily Class Routine cards for One-Tap SQC Checklist & auto period times
+      if (!rtRes.error && rtRes.data && rtRes.data.length > 0) {
+        const rIds = asRows<{ id: string }>(rtRes.data).map((r) => r.id);
+        const [sRes, rowRes, eRes] = await Promise.all([
+          supabase.from("daily_routine_slots").select("*").in("routine_id", rIds).order("slot_order"),
+          supabase.from("daily_routine_rows").select("*").in("routine_id", rIds).order("row_order"),
+          supabase.from("daily_routine_entries").select("*").in("routine_id", rIds),
+        ]);
+        if (!sRes.error && !rowRes.error && !eRes.error) {
+          const slotsByRoutine = new Map<string, { id: string; periodNo: number; timeRange: string; start24: string; end24: string }[]>();
+          const rawSlots = asRows<{
+            id: string;
+            routine_id: string;
+            slot_order: number;
+            time_range: string;
+            start_time?: string;
+            end_time?: string;
+            is_break: boolean;
+          }>(sRes.data);
+          // Assign sequential teaching periodNo (ignoring breaks) per routine
+          const counter = new Map<string, number>();
+          rawSlots.forEach((s) => {
+            if (s.is_break) return;
+            const pNo = (counter.get(s.routine_id) ?? 0) + 1;
+            counter.set(s.routine_id, pNo);
+            const span = parseSlotSpan(s.start_time, s.end_time, s.time_range);
+            const arr = slotsByRoutine.get(s.routine_id) ?? [];
+            arr.push({
+              id: s.id,
+              periodNo: pNo,
+              timeRange: s.time_range,
+              start24: span?.start24 ?? "",
+              end24: span?.end24 ?? "",
+            });
+            slotsByRoutine.set(s.routine_id, arr);
+          });
+
+          const slotLookup = new Map<string, { periodNo: number; timeRange: string; start24: string; end24: string }>();
+          slotsByRoutine.forEach((arr) => arr.forEach((s) => slotLookup.set(s.id, s)));
+
+          const rowLookup = new Map(
+            asRows<{
+              id: string;
+              routine_id: string;
+              year_label: string;
+              group_label: string;
+              class_id?: string | null;
+              section_id?: string | null;
+            }>(rowRes.data).map((r) => [r.id, r]),
+          );
+
+          const cards: RoutinePeriodCard[] = [];
+          asRows<{
+            row_id: string;
+            slot_id: string;
+            class_subject_id?: string | null;
+            subject_name: string;
+            code_no: string;
+            room_no: string;
+            teacher_name: string;
+          }>(eRes.data).forEach((e) => {
+            const rw = rowLookup.get(e.row_id);
+            const sl = slotLookup.get(e.slot_id);
+            if (!rw || !sl || !e.subject_name.trim()) return;
+            cards.push({
+              rowId: e.row_id,
+              slotId: e.slot_id,
+              periodNo: sl.periodNo,
+              classId: rw.class_id ?? null,
+              sectionId: rw.section_id ?? null,
+              classSubjectId: e.class_subject_id ?? null,
+              yearLabel: rw.year_label,
+              groupLabel: rw.group_label ?? "",
+              timeRange: sl.timeRange,
+              start24: sl.start24,
+              end24: sl.end24,
+              subjectName: e.subject_name,
+              codeNo: e.code_no ?? "",
+              roomNo: e.room_no ?? "",
+              teacherName: e.teacher_name ?? "",
+            });
+          });
+          cards.sort((a, b) => a.periodNo - b.periodNo);
+          setRoutineCards(cards);
+        }
+      } else {
+        setRoutineCards([]);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -370,16 +480,23 @@ export function useSqc() {
   }, [reload]);
 
   const getPeriodTime = useCallback(
-    (classId: string | null, periodNo: number): { startTime: string; endTime: string; isOverride: boolean } | null => {
+    (classId: string | null, periodNo: number): { startTime: string; endTime: string; source: "program" | "default" | "routine" } | null => {
       if (classId) {
         const specific = periodTimes.find((p) => p.classId === classId && p.periodNo === periodNo);
-        if (specific) return { startTime: specific.startTime, endTime: specific.endTime, isOverride: true };
+        if (specific) return { startTime: specific.startTime, endTime: specific.endTime, source: "program" };
       }
       const def = periodTimes.find((p) => p.classId === null && p.periodNo === periodNo);
-      if (def) return { startTime: def.startTime, endTime: def.endTime, isOverride: false };
+      if (def) return { startTime: def.startTime, endTime: def.endTime, source: "default" };
+      // Automatically fall back to Daily Class Routine slot time!
+      const rtCard =
+        (classId ? routineCards.find((c) => c.classId === classId && c.periodNo === periodNo && c.start24 && c.end24) : undefined) ??
+        routineCards.find((c) => c.periodNo === periodNo && c.start24 && c.end24);
+      if (rtCard) {
+        return { startTime: rtCard.start24, endTime: rtCard.end24, source: "routine" };
+      }
       return null;
     },
-    [periodTimes],
+    [periodTimes, routineCards],
   );
 
   const savePeriodTime = async (
@@ -439,9 +556,9 @@ export function useSqc() {
       scheduled_end: d.scheduledEnd || null,
       present_students: d.presentStudents ?? null,
       total_students: d.totalStudents ?? null,
+      issue_note: (d.issueNote ?? "").trim(),
     };
     let { error: err } = await supabase.from("sqc_logs").insert(extendedPayload);
-    // Graceful fallback if v18 columns aren't migrated yet
     if (err && /column .* does not exist/i.test(err.message)) {
       const retry = await supabase.from("sqc_logs").insert(basePayload);
       err = retry.error;
@@ -510,6 +627,7 @@ export function useSqc() {
     options,
     classes,
     periodTimes,
+    routineCards,
     periodTableReady,
     loading,
     error,

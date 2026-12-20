@@ -7,49 +7,72 @@ import {
   Eye,
   Trash2,
   Save,
-  Clock,
   Info,
   X,
   Download,
   FileSpreadsheet,
+  Users,
+  Copy,
+  CalendarRange,
 } from "lucide-react";
 import { useT } from "../lib/i18n";
 import { useAuth } from "../lib/auth";
 import { useAuthStore } from "../lib/store";
 import { downloadCsv, downloadExcel, type ExportTable } from "../lib/exporters";
+import DateField, { formatYyMmDd } from "../components/common/DateField";
 import RoutinePrintMatrix from "../components/routine/RoutinePrintMatrix";
+import RoutineSmartBuilder from "../components/routine/RoutineSmartBuilder";
 import {
   DEFAULT_ROUTINE_NOTE,
   useDailyRoutines,
   type RoutineDraft,
-  type RoutineRow,
-  type RoutineSlot,
+  type RoutineSeason,
+  type RoutineShift,
 } from "../hooks/useDailyRoutines";
 
 export default function DailyClassRoutine() {
   const { tx, pick } = useT();
   const { can } = useAuth();
+  const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
   const campusName = useAuthStore((s) => s.campuses.find((c) => c.id === s.currentCampusId)?.name ?? "");
   const canEdit = can.campusAdmin || can.deptHead || can.superAdmin;
 
   const rt = useDailyRoutines();
+  const [academicYearFilter, setAcademicYearFilter] = useState("");
+
+  const filteredRoutines = useMemo(() => {
+    if (!academicYearFilter) return rt.routines;
+    return rt.routines.filter(
+      (r) => r.academic_year_id === academicYearFilter || r.academic_year_label === academicYearFilter,
+    );
+  }, [rt.routines, academicYearFilter]);
+
   const activeRoutine = useMemo(
-    () => rt.routines.find((r) => r.id === rt.selectedId) ?? null,
-    [rt.routines, rt.selectedId],
+    () =>
+      filteredRoutines.find((r) => r.id === rt.selectedId) ??
+      filteredRoutines[0] ??
+      null,
+    [filteredRoutines, rt.selectedId],
   );
 
-  const [mode, setMode] = useState<"view" | "build">("view");
+  const [mode, setMode] = useState<"view" | "build" | "teachers">("view");
   const [yearFilter, setYearFilter] = useState("");
+  const [teacherFilter, setTeacherFilter] = useState("");
 
-  // Create / Edit Routine Modal
+  // Create / Edit Routine Header Modal
   const [routineModalOpen, setRoutineModalOpen] = useState(false);
   const [draft, setDraft] = useState<RoutineDraft>({
     department_id: null,
-    faculty_label: "Faculty of Management",
-    program_name: "BBS",
-    academic_year_label: "2083/2084",
-    title: "Daily Class Schedule of Bachelor in Business Studies (BBS)",
+    program_id: null,
+    academic_year_id: null,
+    faculty_label: "",
+    program_name: "",
+    academic_year_label: "",
+    title: "",
     effective_from: "",
+    effective_from_date: "",
+    season: "summer",
+    shift: "morning",
     note: DEFAULT_ROUTINE_NOTE,
     sig_left_name: "",
     sig_left_title: "Head of Department",
@@ -59,43 +82,94 @@ export default function DailyClassRoutine() {
     sig_right_title: "Campus Chief",
   });
 
-  // Slot (Period/Break) inline creator
-  const [newSlotTime, setNewSlotTime] = useState("");
-  const [newSlotLabel, setNewSlotLabel] = useState("");
-  const [newSlotBreak, setNewSlotBreak] = useState(false);
-
-  // Row (Year/Group) inline creator
-  const [newYearLabel, setNewYearLabel] = useState("");
-  const [newGroupLabel, setNewGroupLabel] = useState("");
-  const [newRowEffective, setNewRowEffective] = useState("");
-
-  // Cell editor modal
-  const [editingCell, setEditingCell] = useState<{ row: RoutineRow; slot: RoutineSlot } | null>(null);
-  const [cellSubject, setCellSubject] = useState("");
-  const [cellCode, setCellCode] = useState("");
-  const [cellRoom, setCellRoom] = useState("");
-  const [cellTeacher, setCellTeacher] = useState("");
-  const [savingCell, setSavingCell] = useState(false);
+  // Copy to Another Year / Season / Shift Modal
+  const [copyModalOpen, setCopyModalOpen] = useState(false);
+  const [copyYearId, setCopyYearId] = useState("");
+  const [copySeason, setCopySeason] = useState<RoutineSeason>("summer");
+  const [copyShift, setCopyShift] = useState<RoutineShift>("morning");
+  const [copyEffectiveIso, setCopyEffectiveIso] = useState("");
+  const [copyTitle, setCopyTitle] = useState("");
+  const [copyBusy, setCopyBusy] = useState(false);
 
   const yearOptions = useMemo(
     () => Array.from(new Set(rt.rows.map((r) => r.year_label))),
     [rt.rows],
   );
 
+  const draftDeptPrograms = useMemo(() => {
+    if (!draft.department_id) return rt.programs;
+    return rt.programs.filter((p) => p.department_id === draft.department_id);
+  }, [rt.programs, draft.department_id]);
+
+  const seasonLabel = (s: RoutineSeason) =>
+    ({ summer: tx("गर्मी", "Summer"), winter: tx("जाडो", "Winter"), all: tx("सधैँ", "All-year") })[s];
+  const shiftLabel = (sh: RoutineShift) =>
+    ({ morning: tx("बिहान", "Morning"), day: tx("दिउँसो", "Day"), evening: tx("साँझ", "Evening") })[sh];
+
+  const teacherScheduleRows = useMemo(() => {
+    const routineMap = new Map(rt.routines.map((r) => [r.id, r]));
+    const slotMap = new Map(rt.allSlots.map((s) => [s.id, s]));
+    const rowMap = new Map(rt.allRows.map((r) => [r.id, r]));
+    const teacherNameById = new Map(rt.teachers.map((t) => [t.id, t.fullName]));
+
+    return rt.allEntries
+      .filter((e) => e.teacher_user_id || e.teacher_name.trim())
+      .map((e) => {
+        const routine = routineMap.get(e.routine_id);
+        const slot = slotMap.get(e.slot_id);
+        const row = rowMap.get(e.row_id);
+        const fullTeacher = (e.teacher_user_id && teacherNameById.get(e.teacher_user_id)) || e.teacher_name;
+        return {
+          id: e.id,
+          teacherFull: fullTeacher,
+          program: routine?.program_name ?? "—",
+          academicYear: routine?.academic_year_label ?? "—",
+          year: row?.year_label ?? "—",
+          group: row?.group_label ?? "",
+          subject: e.subject_name,
+          code: e.code_no,
+          room: e.room_no,
+          timeRange: slot?.time_range ?? "—",
+          slotOrder: slot?.slot_order ?? 99,
+          isOverride: e.is_force_override,
+          overrideReason: e.override_reason,
+        };
+      })
+      .filter((x) => !teacherFilter || x.teacherFull === teacherFilter)
+      .sort((a, b) => a.teacherFull.localeCompare(b.teacherFull) || a.slotOrder - b.slotOrder);
+  }, [rt.routines, rt.allSlots, rt.allRows, rt.allEntries, rt.teachers, teacherFilter]);
+
+  const teacherFilterList = useMemo(
+    () => Array.from(new Set(teacherScheduleRows.map((r) => r.teacherFull))).sort(),
+    [teacherScheduleRows],
+  );
+
   const openNewRoutine = () => {
+    const activeYear = rt.academicYears.find((y) => y.is_active) ?? rt.academicYears[0] ?? null;
+    const firstDept = rt.departments[0] ?? null;
+    const deptProgs = firstDept ? rt.programs.filter((p) => p.department_id === firstDept.id) : rt.programs;
+    const firstProg = deptProgs[0] ?? null;
+    const defaultStartIso = rt.lookupDefaultClassStart(firstDept?.id ?? null, activeYear?.id ?? null);
+    const progTitle = firstProg ? pick(firstProg.name, firstProg.name_en) : "";
+
     setDraft({
-      department_id: rt.departments[0]?.id ?? null,
-      faculty_label: "Faculty of Management",
-      program_name: "",
-      academic_year_label: "2083/2084",
-      title: "",
-      effective_from: "",
+      department_id: firstDept?.id ?? null,
+      program_id: firstProg?.id ?? null,
+      academic_year_id: activeYear?.id ?? null,
+      faculty_label: firstDept ? pick(firstDept.name, firstDept.name_en) : "",
+      program_name: progTitle,
+      academic_year_label: activeYear?.name ?? "",
+      title: progTitle ? `Daily Class Schedule of ${progTitle}` : "",
+      effective_from: defaultStartIso ? formatYyMmDd(defaultStartIso, datePref) : "",
+      effective_from_date: defaultStartIso,
+      season: "summer",
+      shift: "morning",
       note: DEFAULT_ROUTINE_NOTE,
-      sig_left_name: "",
+      sig_left_name: firstDept ? rt.deptHeadByDept[firstDept.id] ?? "" : "",
       sig_left_title: "Head of Department",
       sig_mid_name: "",
       sig_mid_title: "Assistant Campus Chief",
-      sig_right_name: "",
+      sig_right_name: rt.campusChiefName,
       sig_right_title: "Campus Chief",
     });
     setRoutineModalOpen(true);
@@ -106,20 +180,80 @@ export default function DailyClassRoutine() {
     setDraft({
       id: activeRoutine.id,
       department_id: activeRoutine.department_id,
+      program_id: activeRoutine.program_id,
+      academic_year_id: activeRoutine.academic_year_id,
       faculty_label: activeRoutine.faculty_label,
       program_name: activeRoutine.program_name,
       academic_year_label: activeRoutine.academic_year_label,
       title: activeRoutine.title,
       effective_from: activeRoutine.effective_from,
+      effective_from_date: activeRoutine.effective_from_date ?? "",
+      season: activeRoutine.season,
+      shift: activeRoutine.shift,
       note: activeRoutine.note,
-      sig_left_name: activeRoutine.sig_left_name,
+      sig_left_name: activeRoutine.sig_left_name || (activeRoutine.department_id ? rt.deptHeadByDept[activeRoutine.department_id] ?? "" : ""),
       sig_left_title: activeRoutine.sig_left_title,
       sig_mid_name: activeRoutine.sig_mid_name,
       sig_mid_title: activeRoutine.sig_mid_title,
-      sig_right_name: activeRoutine.sig_right_name,
+      sig_right_name: activeRoutine.sig_right_name || rt.campusChiefName,
       sig_right_title: activeRoutine.sig_right_title,
     });
     setRoutineModalOpen(true);
+  };
+
+  const openCopyModal = () => {
+    if (!activeRoutine) return;
+    const nextYear = rt.academicYears.find((y) => y.id !== activeRoutine.academic_year_id) ?? rt.academicYears[0];
+    const startIso = rt.lookupDefaultClassStart(activeRoutine.department_id, nextYear?.id ?? null);
+    setCopyYearId(nextYear?.id ?? "");
+    setCopySeason(activeRoutine.season);
+    setCopyShift(activeRoutine.shift);
+    setCopyEffectiveIso(startIso);
+    setCopyTitle(activeRoutine.title);
+    setCopyModalOpen(true);
+  };
+
+  const handleChangeDraftDepartment = (deptId: string) => {
+    const dept = rt.departments.find((d) => d.id === deptId) ?? null;
+    const deptProgs = deptId ? rt.programs.filter((p) => p.department_id === deptId) : rt.programs;
+    const firstProg = deptProgs[0] ?? null;
+    const progName = firstProg ? pick(firstProg.name, firstProg.name_en) : "";
+    const defaultStartIso = rt.lookupDefaultClassStart(deptId || null, draft.academic_year_id);
+
+    setDraft((prev) => ({
+      ...prev,
+      department_id: deptId || null,
+      faculty_label: dept ? pick(dept.name, dept.name_en) : prev.faculty_label,
+      program_id: firstProg?.id ?? null,
+      program_name: progName,
+      title: progName ? `Daily Class Schedule of ${progName}` : prev.title,
+      sig_left_name: deptId && rt.deptHeadByDept[deptId] ? rt.deptHeadByDept[deptId] : prev.sig_left_name,
+      effective_from_date: defaultStartIso || prev.effective_from_date,
+      effective_from: defaultStartIso ? formatYyMmDd(defaultStartIso, datePref) : prev.effective_from,
+    }));
+  };
+
+  const handleChangeDraftProgram = (progId: string) => {
+    const prog = rt.programs.find((p) => p.id === progId) ?? null;
+    const progName = prog ? pick(prog.name, prog.name_en) : "";
+    setDraft((prev) => ({
+      ...prev,
+      program_id: progId || null,
+      program_name: progName,
+      title: progName ? `Daily Class Schedule of ${progName}` : prev.title,
+    }));
+  };
+
+  const handleChangeDraftAcademicYear = (yearId: string) => {
+    const yr = rt.academicYears.find((y) => y.id === yearId) ?? null;
+    const defaultStartIso = rt.lookupDefaultClassStart(draft.department_id, yearId || null);
+    setDraft((prev) => ({
+      ...prev,
+      academic_year_id: yearId || null,
+      academic_year_label: yr?.name ?? "",
+      effective_from_date: defaultStartIso || prev.effective_from_date,
+      effective_from: defaultStartIso ? formatYyMmDd(defaultStartIso, datePref) : prev.effective_from,
+    }));
   };
 
   const handleSaveRoutine = async (e: React.FormEvent) => {
@@ -128,7 +262,13 @@ export default function DailyClassRoutine() {
       toast.error(tx("कार्यक्रमको नाम र शीर्षक अनिवार्य छ।", "Program name and title are required."));
       return;
     }
-    const res = await rt.saveRoutine(draft);
+    const finalDraft: RoutineDraft = {
+      ...draft,
+      effective_from: draft.effective_from_date
+        ? formatYyMmDd(draft.effective_from_date, datePref)
+        : draft.effective_from,
+    };
+    const res = await rt.saveRoutine(finalDraft);
     if (res.error) {
       toast.error(res.error);
       return;
@@ -138,35 +278,30 @@ export default function DailyClassRoutine() {
     setMode("build");
   };
 
-  const handleEditCell = (row: RoutineRow, slot: RoutineSlot) => {
-    if (slot.is_break) return;
-    const existing = rt.entries.find((e) => e.row_id === row.id && e.slot_id === slot.id);
-    setEditingCell({ row, slot });
-    setCellSubject(existing?.subject_name ?? "");
-    setCellCode(existing?.code_no ?? "");
-    setCellRoom(existing?.room_no ?? "");
-    setCellTeacher(existing?.teacher_name ?? "");
-  };
-
-  const handleSaveCell = async (e: React.FormEvent) => {
+  const handleConfirmCopy = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingCell) return;
-    setSavingCell(true);
-    const err = await rt.saveEntry(
-      editingCell.row.id,
-      editingCell.slot.id,
-      cellSubject,
-      cellCode,
-      cellRoom,
-      cellTeacher,
-    );
-    setSavingCell(false);
-    if (err) {
-      toast.error(err);
+    if (!activeRoutine) return;
+    const yr = rt.academicYears.find((y) => y.id === copyYearId);
+    setCopyBusy(true);
+    const res = await rt.copyRoutineToYear({
+      sourceRoutineId: activeRoutine.id,
+      targetAcademicYearId: yr?.id ?? null,
+      targetAcademicYearLabel: yr?.name ?? activeRoutine.academic_year_label,
+      targetSeason: copySeason,
+      targetShift: copyShift,
+      targetTitle: copyTitle,
+      targetEffectiveFrom: copyEffectiveIso ? formatYyMmDd(copyEffectiveIso, datePref) : "",
+      targetEffectiveDate: copyEffectiveIso,
+    });
+    setCopyBusy(false);
+    if (res.error) {
+      toast.error(res.error);
       return;
     }
-    toast.success(tx("कक्ष सुरक्षित भयो।", "Cell updated."));
-    setEditingCell(null);
+    toast.success(tx("रूटिन अर्को वर्ष / सिफ्टमा सफलतापूर्वक सारियो।", "Routine copied to target year/shift."));
+    setCopyModalOpen(false);
+    setAcademicYearFilter("");
+    setMode("build");
   };
 
   const exportTable = (): ExportTable => {
@@ -176,6 +311,7 @@ export default function DailyClassRoutine() {
       campus: campusName,
       meta: [
         [tx("कार्यक्रम", "Program"), activeRoutine?.program_name ?? "—"],
+        [tx("मौसम / सिफ्ट", "Season / Shift"), activeRoutine ? `${seasonLabel(activeRoutine.season)} · ${shiftLabel(activeRoutine.shift)}` : "—"],
         [tx("लागू मिति", "Effective from"), activeRoutine?.effective_from ?? "—"],
       ],
       headers: [
@@ -204,16 +340,16 @@ export default function DailyClassRoutine() {
         <div>
           <h1 className="page-title">{tx("दैनिक कक्षा तालिका (Daily Class Routine)", "Daily Class Routine")}</h1>
           <p className="helper mt-1">
-            {tx("विभाग, कार्यक्रम र वर्ष/सेमेस्टर अनुसार पिरियड, समय, ब्रेक, विषय, कोड नं., कोठा नं. र शिक्षक सहितको प्रिन्टयोग्य रूटिन।", "Department, program, and year/semester-wise daily routine with periods, breaks, subjects, code no., room no., and teachers.")}
+            {tx("विभाग → कार्यक्रम → वर्ष/सेमेस्टर अनुसारको रूटिन, जाडो/गर्मी/सिफ्ट समय सेटिङ, Clash Guard र अर्को वर्षमा सार्ने सुविधा।", "Department → Program → Year/Sem routine with Season/Shift timing, Clash Guard, and copy-to-year.")}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           {canEdit && (
-            <button type="button" className="btn-primary text-xs" disabled={!rt.tableReady} onClick={openNewRoutine}>
+            <button type="button" className="btn text-xs" disabled={!rt.tableReady} onClick={openNewRoutine}>
               <Plus className="h-4 w-4" aria-hidden="true" /> {tx("नयाँ रूटिन बनाउनुहोस्", "New routine")}
             </button>
           )}
-          {activeRoutine && (
+          {activeRoutine && mode === "view" && (
             <>
               <button type="button" className="btn-ghost text-xs" onClick={() => downloadCsv(exportTable(), "daily-class-routine")}>
                 <Download className="h-3.5 w-3.5" aria-hidden="true" /> CSV
@@ -221,7 +357,7 @@ export default function DailyClassRoutine() {
               <button type="button" className="btn-ghost text-xs" onClick={() => downloadExcel(exportTable(), "daily-class-routine")}>
                 <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" /> Excel
               </button>
-              <button type="button" className="btn-primary text-xs" onClick={() => window.print()}>
+              <button type="button" className="btn text-xs" onClick={() => window.print()}>
                 <Printer className="h-3.5 w-3.5" aria-hidden="true" /> {tx("प्रिन्ट / PDF (Landscape)", "Print / PDF (Landscape)")}
               </button>
             </>
@@ -232,351 +368,428 @@ export default function DailyClassRoutine() {
       {!rt.tableReady && (
         <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 print:hidden">
           <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{tx("दैनिक कक्षा तालिका चलाउन Supabase SQL Editor मा v19 SQL migration (daily_routines) चलाउनुहोस्।", "Run the v19 SQL migration (daily_routines) in Supabase SQL Editor to enable daily class routines.")}</span>
+          <span>{tx("दैनिक कक्षा तालिका चलाउन Supabase SQL Editor मा v21 SQL migration चलाउनुहोस्।", "Run the v21 SQL migration in Supabase SQL Editor to enable unified daily class routines.")}</span>
         </div>
       )}
 
-      {/* Selector Bar */}
-      <div className="card flex flex-wrap items-center gap-3 print:hidden">
+      {/* Navigation & Selector Bar */}
+      <div className="card flex flex-wrap items-center gap-2.5 print:hidden">
         <select
-          className="field max-w-sm py-1.5 text-xs font-medium"
-          value={rt.selectedId}
+          className="field w-40 py-1.5 text-xs"
+          value={academicYearFilter}
+          onChange={(e) => setAcademicYearFilter(e.target.value)}
+          aria-label={tx("शैक्षिक वर्ष फिल्टर", "Filter by academic year")}
+        >
+          <option value="">{tx("सबै शैक्षिक वर्ष", "All academic years")}</option>
+          {rt.academicYears.map((y) => (
+            <option key={y.id} value={y.id}>{y.name}</option>
+          ))}
+        </select>
+
+        <select
+          className="field max-w-sm flex-1 py-1.5 text-xs font-medium"
+          value={activeRoutine?.id ?? ""}
           onChange={(e) => { rt.setSelectedId(e.target.value); setYearFilter(""); }}
         >
-          {rt.routines.length === 0 ? (
-            <option value="">{tx("कुनै रूटिन भेटिएन", "No routines yet")}</option>
+          {filteredRoutines.length === 0 ? (
+            <option value="">{tx("कुनै रूटिन भेटिएन", "No routines found")}</option>
           ) : (
-            rt.routines.map((r) => (
+            filteredRoutines.map((r) => (
               <option key={r.id} value={r.id}>
-                {r.program_name} · {r.academic_year_label || "—"} — {r.title}
+                {r.program_name} · {r.academic_year_label || "—"} ({seasonLabel(r.season)}/{shiftLabel(r.shift)}) — {r.title}
               </option>
             ))
           )}
         </select>
 
-        {activeRoutine && (
-          <>
-            <select
-              className="field w-44 py-1.5 text-xs"
-              value={yearFilter}
-              onChange={(e) => setYearFilter(e.target.value)}
-              aria-label={tx("कक्षा छान्नुहोस्", "Filter by class/year")}
-            >
-              <option value="">{tx("सबै कक्षाहरू देखाउनुहोस्", "Show all classes")}</option>
-              {yearOptions.map((y) => (
-                <option key={y} value={y}>{y}</option>
-              ))}
-            </select>
-
-            <div className="ml-auto flex flex-wrap items-center gap-1.5">
-              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setMode("view")}
-                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${mode === "view" ? "bg-white text-indigo-700 shadow-sm dark:bg-slate-900 dark:text-indigo-300" : "text-slate-600 dark:text-slate-300"}`}
-                >
-                  <Eye className="h-3.5 w-3.5" aria-hidden="true" /> {tx("प्रिन्ट दृश्य", "Print view")}
-                </button>
-                {canEdit && (
-                  <button
-                    type="button"
-                    onClick={() => setMode("build")}
-                    className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${mode === "build" ? "bg-white text-indigo-700 shadow-sm dark:bg-slate-900 dark:text-indigo-300" : "text-slate-600 dark:text-slate-300"}`}
-                  >
-                    <Edit3 className="h-3.5 w-3.5" aria-hidden="true" /> {tx("सम्पादन गर्नुहोस्", "Edit routine")}
-                  </button>
-                )}
-              </div>
-
-              {canEdit && (
-                <>
-                  <button type="button" className="btn-ghost px-2 py-1 text-xs" onClick={openEditRoutine}>
-                    {tx("शीर्षक / हस्ताक्षर", "Header / Signatures")}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-ghost px-2 py-1 text-xs text-rose-600"
-                    onClick={async () => {
-                      if (!window.confirm(tx("यो पूरै रूटिन मेटाउने?", "Delete this entire routine?"))) return;
-                      const err = await rt.deleteRoutine(activeRoutine.id);
-                      if (err) toast.error(err);
-                      else toast.success(tx("मेटियो", "Deleted"));
-                    }}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </>
-              )}
-            </div>
-          </>
+        {activeRoutine && mode === "view" && (
+          <select
+            className="field w-40 py-1.5 text-xs"
+            value={yearFilter}
+            onChange={(e) => setYearFilter(e.target.value)}
+            aria-label={tx("कक्षा छान्नुहोस्", "Filter by class/year")}
+          >
+            <option value="">{tx("सबै कक्षाहरू", "All classes")}</option>
+            {yearOptions.map((y) => (
+              <option key={y} value={y}>{y}</option>
+            ))}
+          </select>
         )}
+
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
+            <button
+              type="button"
+              onClick={() => setMode("view")}
+              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${mode === "view" ? "bg-white text-indigo-700 shadow-sm dark:bg-slate-900 dark:text-indigo-300" : "text-slate-600 dark:text-slate-300"}`}
+            >
+              <Eye className="h-3.5 w-3.5" aria-hidden="true" /> {tx("प्रिन्ट दृश्य", "Print view")}
+            </button>
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => setMode("build")}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${mode === "build" ? "bg-white text-indigo-700 shadow-sm dark:bg-slate-900 dark:text-indigo-300" : "text-slate-600 dark:text-slate-300"}`}
+              >
+                <Edit3 className="h-3.5 w-3.5" aria-hidden="true" /> {tx("स्मार्ट बिल्डर", "Smart builder")}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setMode("teachers")}
+              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${mode === "teachers" ? "bg-white text-indigo-700 shadow-sm dark:bg-slate-900 dark:text-indigo-300" : "text-slate-600 dark:text-slate-300"}`}
+            >
+              <Users className="h-3.5 w-3.5" aria-hidden="true" /> {tx("शिक्षक तालिका", "Teacher schedule")}
+            </button>
+          </div>
+
+          {activeRoutine && canEdit && (
+            <>
+              <button type="button" className="btn-ghost px-2.5 py-1 text-xs" onClick={openCopyModal} title={tx("अर्को वर्ष वा सिफ्टमा सार्नुहोस्", "Copy to another year/shift")}>
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" /> {tx("अर्को वर्षमा सार्नुहोस्", "Copy to year")}
+              </button>
+              <button type="button" className="btn-ghost px-2.5 py-1 text-xs" onClick={openEditRoutine}>
+                {tx("शीर्षक / हस्ताक्षर", "Header / Signatures")}
+              </button>
+              <button
+                type="button"
+                className="btn-ghost px-2 py-1 text-xs text-rose-600"
+                onClick={async () => {
+                  if (!window.confirm(tx("यो पूरै रूटिन मेटाउने?", "Delete this entire routine?"))) return;
+                  const err = await rt.deleteRoutine(activeRoutine.id);
+                  if (err) toast.error(err);
+                  else toast.success(tx("मेटियो", "Deleted"));
+                }}
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {rt.error && <div className="card text-sm text-red-700">{rt.error}</div>}
 
-      {/* BUILDER CONTROLS */}
-      {activeRoutine && mode === "build" && canEdit && (
-        <div className="grid gap-4 lg:grid-cols-2 print:hidden">
-          {/* Slots (Periods & Breaks) */}
-          <div className="card space-y-3">
-            <h2 className="flex items-center gap-2 text-sm font-semibold">
-              <Clock className="h-4 w-4 text-indigo-600" aria-hidden="true" />
-              {tx("पिरियड र ब्रेक समयहरू", "Periods & break slots")}
-            </h2>
-            <div className="flex flex-wrap gap-2">
-              <input className="field w-36 py-1.5 text-xs" placeholder="e.g. 5:45-6:30AM" value={newSlotTime} onChange={(e) => setNewSlotTime(e.target.value)} />
-              <input className="field w-24 py-1.5 text-xs" placeholder={newSlotBreak ? "Break" : "P6"} value={newSlotLabel} onChange={(e) => setNewSlotLabel(e.target.value)} />
-              <label className="inline-flex items-center gap-1.5 text-xs">
-                <input type="checkbox" checked={newSlotBreak} onChange={(e) => setNewSlotBreak(e.target.checked)} />
-                {tx("ब्रेक हो", "Is Break")}
-              </label>
-              <button
-                type="button"
-                className="btn-primary py-1.5 text-xs"
-                onClick={async () => {
-                  if (!newSlotTime.trim()) return;
-                  const err = await rt.addSlot(newSlotTime, newSlotLabel, newSlotBreak);
-                  if (err) toast.error(err);
-                  else { setNewSlotTime(""); setNewSlotLabel(""); setNewSlotBreak(false); }
-                }}
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" /> {tx("थप्नुहोस्", "Add")}
-              </button>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {rt.slots.map((s) => (
-                <div
-                  key={s.id}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] ${s.is_break ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300" : "border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800"}`}
-                >
-                  <span className="font-semibold">{s.label || (s.is_break ? "Break" : "P")}</span>
-                  <span>{s.time_range}</span>
-                  <button
-                    type="button"
-                    className="text-rose-500 hover:text-rose-700"
-                    onClick={async () => {
-                      const err = await rt.deleteSlot(s.id);
-                      if (err) toast.error(err);
-                    }}
-                    title={tx("हटाउनुहोस्", "Remove")}
-                  >
-                    <X className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                </div>
-              ))}
-            </div>
+      {/* MODE 1: OFFICIAL PRINT MATRIX */}
+      {mode === "view" && (
+        activeRoutine ? (
+          <RoutinePrintMatrix
+            routine={activeRoutine}
+            campusName={campusName}
+            slots={rt.slots}
+            rows={rt.rows}
+            entries={rt.entries}
+            yearFilter={yearFilter}
+            editable={false}
+          />
+        ) : (
+          <div className="card py-12 text-center text-sm text-slate-500">
+            {rt.loading
+              ? tx("लोड हुँदैछ…", "Loading…")
+              : tx("अहिलेसम्म कुनै दैनिक कक्षा तालिका बनाइएको छैन। माथिको 'नयाँ रूटिन बनाउनुहोस्' बटनबाट सुरु गर्नुहोस्।", "No daily class routine created yet. Click 'New routine' above to get started.")}
           </div>
-
-          {/* Rows (Year / Group) */}
-          <div className="card space-y-3">
-            <h2 className="text-sm font-semibold">{tx("वर्ष / कक्षा र समूहहरू", "Years / classes & groups")}</h2>
-            <div className="grid gap-2 sm:grid-cols-4">
-              <input className="field py-1.5 text-xs" placeholder={tx("वर्ष (जस्तै First)", "Year (e.g. First)")} value={newYearLabel} onChange={(e) => setNewYearLabel(e.target.value)} />
-              <input className="field py-1.5 text-xs" placeholder={tx("समूह (वैकल्पिक)", "Group (optional)")} value={newGroupLabel} onChange={(e) => setNewGroupLabel(e.target.value)} />
-              <input className="field py-1.5 text-xs" placeholder={tx("लागू मिति", "Effective from")} value={newRowEffective} onChange={(e) => setNewRowEffective(e.target.value)} />
-              <button
-                type="button"
-                className="btn-primary py-1.5 text-xs"
-                onClick={async () => {
-                  if (!newYearLabel.trim()) {
-                    toast.error(tx("वर्ष/कक्षाको नाम लेख्नुहोस्।", "Enter a year/class label."));
-                    return;
-                  }
-                  const err = await rt.addRow(newYearLabel, newGroupLabel, newRowEffective);
-                  if (err) toast.error(err);
-                  else { setNewYearLabel(""); setNewGroupLabel(""); setNewRowEffective(""); }
-                }}
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" /> {tx("पङ्क्ति थप्नुहोस्", "Add row")}
-              </button>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {rt.rows.map((r) => (
-                <div key={r.id} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-800">
-                  <span className="font-semibold">{r.year_label}</span>
-                  {r.group_label && <span className="text-indigo-600 dark:text-indigo-300">({r.group_label})</span>}
-                  <button
-                    type="button"
-                    className="text-rose-500 hover:text-rose-700"
-                    onClick={async () => {
-                      if (!window.confirm(tx("यो पङ्क्ति र यसका विषयहरू मेटाउने?", "Delete this row and its entries?"))) return;
-                      const err = await rt.deleteRow(r.id);
-                      if (err) toast.error(err);
-                    }}
-                  >
-                    <X className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+        )
       )}
 
-      {activeRoutine && mode === "build" && canEdit && (
-        <div className="rounded-lg bg-indigo-50 px-3 py-2 text-xs text-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-200 print:hidden">
-          {tx("तलको तालिकाको कुनै पनि विषय/कोड/कोठा/शिक्षक कक्षमा क्लिक गरेर सीधै सम्पादन गर्नुहोस्।", "Click any subject, code, room, or teacher cell in the schedule below to edit it directly.")}
-        </div>
-      )}
-
-      {/* Printable Official Matrix */}
-      {activeRoutine ? (
-        <RoutinePrintMatrix
+      {/* MODE 2: SMART BUILDER */}
+      {mode === "build" && activeRoutine && canEdit && (
+        <RoutineSmartBuilder
           routine={activeRoutine}
-          campusName={campusName}
+          classes={rt.classes}
+          sections={rt.sections}
+          classSubjects={rt.classSubjects}
+          teachers={rt.teachers}
           slots={rt.slots}
           rows={rt.rows}
           entries={rt.entries}
-          yearFilter={yearFilter}
-          editable={mode === "build" && canEdit}
-          onEditCell={handleEditCell}
+          timeTemplates={rt.timeTemplates}
+          templateTableReady={rt.templateTableReady}
+          orgClashCandidates={rt.orgClashCandidates}
+          onApplyTemplate={rt.applyTimeTemplate}
+          onSaveTemplate={rt.saveTimeTemplate}
+          onDeleteTemplate={rt.deleteTimeTemplate}
+          onAddSlot={rt.addSlot}
+          onDeleteSlot={rt.deleteSlot}
+          onAddRow={rt.addRow}
+          onDeleteRow={rt.deleteRow}
+          onSaveEntry={rt.saveEntry}
+          onClearEntry={rt.clearEntry}
         />
-      ) : (
-        <div className="card py-12 text-center text-sm text-slate-500">
-          {rt.loading
-            ? tx("लोड हुँदैछ…", "Loading…")
-            : tx("अहिलेसम्म कुनै दैनिक कक्षा तालिका बनाइएको छैन। माथिको 'नयाँ रूटिन बनाउनुहोस्' बटनबाट सुरु गर्नुहोस्।", "No daily class routine created yet. Click 'New routine' above to get started.")}
+      )}
+
+      {/* MODE 3: CROSS-CAMPUS TEACHER SCHEDULE OVERVIEW */}
+      {mode === "teachers" && (
+        <div className="card space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold">{tx("क्याम्पसभरिका शिक्षकहरूको दैनिक कार्यतालिका", "Campus-wide teacher daily schedule")}</h2>
+              <p className="text-xs text-slate-500">{tx("सबै विभाग र कार्यक्रमका रूटिनहरू मिलाएर देखाइएको शिक्षक कार्यभार।", "Combined daily periods across all departments and programs.")}</p>
+            </div>
+            <select className="field w-56 py-1.5 text-xs" value={teacherFilter} onChange={(e) => setTeacherFilter(e.target.value)}>
+              <option value="">{tx("सबै शिक्षकहरू", "All teachers")}</option>
+              {teacherFilterList.map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
+          </div>
+
+          {!teacherScheduleRows.length ? (
+            <p className="py-6 text-center text-xs text-slate-500">{tx("कुनै शिक्षकको तालिका भेटिएन।", "No teacher assignments found.")}</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500 dark:border-slate-700">
+                    <th className="py-2 pr-3">{tx("शिक्षक", "Teacher")}</th>
+                    <th className="py-2 pr-3">{tx("समय", "Time")}</th>
+                    <th className="py-2 pr-3">{tx("कार्यक्रम / कक्षा", "Program / Class")}</th>
+                    <th className="py-2 pr-3">{tx("विषय (कोड)", "Subject (Code)")}</th>
+                    <th className="py-2 pr-3">{tx("कोठा नं.", "Room")}</th>
+                    <th className="py-2">{tx("स्थिति", "Status")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {teacherScheduleRows.map((r) => (
+                    <tr key={r.id} className="border-b border-slate-100 dark:border-slate-800">
+                      <td className="py-2 pr-3 font-semibold">{r.teacherFull}</td>
+                      <td className="py-2 pr-3 whitespace-nowrap">{r.timeRange}</td>
+                      <td className="py-2 pr-3">{r.program} ({r.academicYear}) · {r.year}{r.group ? ` (${r.group})` : ""}</td>
+                      <td className="py-2 pr-3">{r.subject}{r.code ? ` (${r.code})` : ""}</td>
+                      <td className="py-2 pr-3">{r.room || "—"}</td>
+                      <td className="py-2">
+                        {r.isOverride ? (
+                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300" title={r.overrideReason}>
+                            {tx("ओभरराइड", "Force Override")}{r.overrideReason ? `: ${r.overrideReason}` : ""}
+                          </span>
+                        ) : (
+                          <span className="text-emerald-700">{tx("सामान्य", "OK")}</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 
-      {/* Create / Edit Routine Header Modal */}
+      {/* ATTRACTIVE CREATE / EDIT ROUTINE HEADER MODAL */}
       {routineModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 print:hidden">
-          <form onSubmit={handleSaveRoutine} className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-2 dark:border-slate-700">
-              <h3 className="text-base font-semibold">
-                {draft.id ? tx("रूटिन शीर्षक र हस्ताक्षर सम्पादन", "Edit routine header & signatures") : tx("नयाँ दैनिक कक्षा तालिका", "New daily class routine")}
-              </h3>
-              <button type="button" className="btn-ghost p-1" onClick={() => setRoutineModalOpen(false)}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs print:hidden">
+          <form onSubmit={handleSaveRoutine} className="max-h-[92vh] w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="flex items-start justify-between bg-gradient-to-r from-indigo-600 to-indigo-700 px-5 py-4 text-white">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/15">
+                  <CalendarRange className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold">
+                    {draft.id ? tx("दैनिक कक्षा तालिका सेटिङ सम्पादन", "Edit Daily Class Routine Settings") : tx("नयाँ दैनिक कक्षा तालिका बनाउनुहोस्", "Create New Daily Class Routine")}
+                  </h3>
+                  <p className="text-xs text-indigo-100">
+                    {tx("विभाग र शैक्षिक वर्ष छान्दा विभागीय प्रमुख, क्याम्पस प्रमुख र कक्षा सुरु मिति स्वतः भरिन्छ।", "Department head, Campus Chief, and class start date auto-fill from master settings.")}
+                  </p>
+                </div>
+              </div>
+              <button type="button" className="rounded-lg p-1.5 text-white/80 hover:bg-white/15 hover:text-white" onClick={() => setRoutineModalOpen(false)}>
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="text-xs text-slate-500">{tx("विभाग", "Department")}</label>
-                <select className="field mt-1 py-1.5 text-xs" value={draft.department_id ?? ""} onChange={(e) => setDraft({ ...draft, department_id: e.target.value || null })}>
-                  <option value="">{tx("विभाग छान्नुहोस्…", "Select department…")}</option>
-                  {rt.departments.map((d) => (
-                    <option key={d.id} value={d.id}>{pick(d.name, d.name_en)}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="text-xs text-slate-500">{tx("संकाय / विभाग लेबल (प्रिन्टमा देखिने)", "Faculty / Department header")}</label>
-                <input className="field mt-1 py-1.5 text-xs" value={draft.faculty_label} onChange={(e) => setDraft({ ...draft, faculty_label: e.target.value })} placeholder="Faculty of Management" />
-              </div>
-              <div>
-                <label className="text-xs text-slate-500">{tx("कार्यक्रम (Program) *", "Program *")}</label>
-                <input className="field mt-1 py-1.5 text-xs" required value={draft.program_name} onChange={(e) => setDraft({ ...draft, program_name: e.target.value })} placeholder="BBS / B.Ed. / MBS" />
-              </div>
-              <div>
-                <label className="text-xs text-slate-500">{tx("शैक्षिक वर्ष", "Academic year")}</label>
-                <input className="field mt-1 py-1.5 text-xs" value={draft.academic_year_label} onChange={(e) => setDraft({ ...draft, academic_year_label: e.target.value })} placeholder="2083/2084" />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="text-xs text-slate-500">{tx("रूटिन शीर्षक *", "Routine title *")}</label>
-                <input className="field mt-1 py-1.5 text-xs" required value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Daily Class Schedule of Bachelor in Business Studies (BBS)" />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="text-xs text-slate-500">{tx("लागू मिति (Effective From)", "Effective From")}</label>
-                <input className="field mt-1 py-1.5 text-xs" value={draft.effective_from} onChange={(e) => setDraft({ ...draft, effective_from: e.target.value })} placeholder="2083/08/01" />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="text-xs text-slate-500">{tx("तलको द्रष्टव्य (Note)", "Footer note")}</label>
-                <textarea className="field mt-1 min-h-16 text-xs" value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
+            <div className="max-h-[68vh] space-y-4 overflow-y-auto p-5">
+              {/* Section 1: Master Hierarchy */}
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-700 dark:bg-slate-800/40">
+                <div className="text-xs font-bold uppercase tracking-wide text-indigo-700 dark:text-indigo-300">
+                  {tx("१. विभाग, कार्यक्रम र शैक्षिक वर्ष", "1. Department, Program & Academic Year")}
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="text-xs font-medium text-slate-600 dark:text-slate-300">{tx("विभाग *", "Department *")}</label>
+                    <select className="field mt-1 text-sm" value={draft.department_id ?? ""} onChange={(e) => handleChangeDraftDepartment(e.target.value)}>
+                      <option value="">{tx("विभाग छान्नुहोस्…", "Select department…")}</option>
+                      {rt.departments.map((d) => (
+                        <option key={d.id} value={d.id}>{pick(d.name, d.name_en)}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-slate-600 dark:text-slate-300">{tx("कार्यक्रम (विभाग अन्तर्गत) *", "Program (under department) *")}</label>
+                    <select className="field mt-1 text-sm" value={draft.program_id ?? ""} onChange={(e) => handleChangeDraftProgram(e.target.value)}>
+                      <option value="">{tx("कार्यक्रम छान्नुहोस्…", "Select program…")}</option>
+                      {draftDeptPrograms.map((p) => (
+                        <option key={p.id} value={p.id}>{pick(p.name, p.name_en)}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-slate-600 dark:text-slate-300">{tx("शैक्षिक वर्ष (Master)", "Academic Year (Master)")}</label>
+                    <select className="field mt-1 text-sm" value={draft.academic_year_id ?? ""} onChange={(e) => handleChangeDraftAcademicYear(e.target.value)}>
+                      <option value="">{tx("शैक्षिक वर्ष छान्नुहोस्…", "Select academic year…")}</option>
+                      {rt.academicYears.map((y) => (
+                        <option key={y.id} value={y.id}>{y.name}{y.is_active ? " ★" : ""}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-slate-600 dark:text-slate-300">{tx("प्रिन्ट संकाय शीर्षक", "Faculty print header")}</label>
+                    <input className="field mt-1 text-sm" value={draft.faculty_label} onChange={(e) => setDraft({ ...draft, faculty_label: e.target.value })} placeholder="Faculty of Management" />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="text-xs font-medium text-slate-600 dark:text-slate-300">{tx("रूटिन शीर्षक *", "Routine title *")}</label>
+                    <input className="field mt-1 text-sm" required value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Daily Class Schedule of Bachelor in Business Studies (BBS)" />
+                  </div>
+                </div>
               </div>
 
-              <div>
-                <label className="text-xs text-slate-500">{tx("बायाँ हस्ताक्षर (नाम)", "Left signatory name")}</label>
-                <input className="field mt-1 py-1.5 text-xs" value={draft.sig_left_name} onChange={(e) => setDraft({ ...draft, sig_left_name: e.target.value })} />
+              {/* Section 2: Effective Date (BS/AD Calendar) + Season & Shift */}
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-700 dark:bg-slate-800/40">
+                <div className="text-xs font-bold uppercase tracking-wide text-indigo-700 dark:text-indigo-300">
+                  {tx("२. लागू मिति, मौसम र सिफ्ट", "2. Effective Date, Season & Shift")}
+                </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="sm:col-span-1">
+                    <DateField
+                      label={tx("लागू मिति (Effective From)", "Effective From")}
+                      value={draft.effective_from_date}
+                      onChange={(iso) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          effective_from_date: iso,
+                          effective_from: iso ? formatYyMmDd(iso, datePref) : "",
+                        }))
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium">{tx("मौसम (समय)", "Season")}</label>
+                    <select className="field h-11 text-sm" value={draft.season} onChange={(e) => setDraft({ ...draft, season: e.target.value as RoutineSeason })}>
+                      <option value="summer">{tx("गर्मी (Summer)", "Summer")}</option>
+                      <option value="winter">{tx("जाडो (Winter)", "Winter")}</option>
+                      <option value="all">{tx("सधैँ एउटै (All-year)", "All-year")}</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium">{tx("सिफ्ट (Shift)", "Shift")}</label>
+                    <select className="field h-11 text-sm" value={draft.shift} onChange={(e) => setDraft({ ...draft, shift: e.target.value as RoutineShift })}>
+                      <option value="morning">{tx("बिहान (Morning)", "Morning")}</option>
+                      <option value="day">{tx("दिउँसो (Day)", "Day")}</option>
+                      <option value="evening">{tx("साँझ (Evening)", "Evening")}</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-slate-600 dark:text-slate-300">{tx("तलको द्रष्टव्य (Footer Note)", "Footer note")}</label>
+                  <textarea className="field mt-1 min-h-16 text-xs" value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
+                </div>
               </div>
-              <div>
-                <label className="text-xs text-slate-500">{tx("बायाँ पद", "Left signatory title")}</label>
-                <input className="field mt-1 py-1.5 text-xs" value={draft.sig_left_title} onChange={(e) => setDraft({ ...draft, sig_left_title: e.target.value })} />
-              </div>
-              <div>
-                <label className="text-xs text-slate-500">{tx("बीच हस्ताक्षर (नाम)", "Center signatory name")}</label>
-                <input className="field mt-1 py-1.5 text-xs" value={draft.sig_mid_name} onChange={(e) => setDraft({ ...draft, sig_mid_name: e.target.value })} />
-              </div>
-              <div>
-                <label className="text-xs text-slate-500">{tx("बीच पद", "Center signatory title")}</label>
-                <input className="field mt-1 py-1.5 text-xs" value={draft.sig_mid_title} onChange={(e) => setDraft({ ...draft, sig_mid_title: e.target.value })} />
-              </div>
-              <div>
-                <label className="text-xs text-slate-500">{tx("दायाँ हस्ताक्षर (नाम)", "Right signatory name")}</label>
-                <input className="field mt-1 py-1.5 text-xs" value={draft.sig_right_name} onChange={(e) => setDraft({ ...draft, sig_right_name: e.target.value })} />
-              </div>
-              <div>
-                <label className="text-xs text-slate-500">{tx("दायाँ पद", "Right signatory title")}</label>
-                <input className="field mt-1 py-1.5 text-xs" value={draft.sig_right_title} onChange={(e) => setDraft({ ...draft, sig_right_title: e.target.value })} />
+
+              {/* Section 3: Auto-filled Signatories */}
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-700 dark:bg-slate-800/40">
+                <div className="text-xs font-bold uppercase tracking-wide text-indigo-700 dark:text-indigo-300">
+                  {tx("३. आधिकारिक हस्ताक्षर (स्वतः भरिएको, सच्याउन मिल्ने)", "3. Official Signatories (auto-filled, editable)")}
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="text-xs text-slate-500">{tx("विभागीय प्रमुख (स्वतः)", "Head of Department (auto)")}</label>
+                    <input className="field mt-1 text-sm" value={draft.sig_left_name} onChange={(e) => setDraft({ ...draft, sig_left_name: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-500">{tx("बायाँ पद", "Left title")}</label>
+                    <input className="field mt-1 text-sm" value={draft.sig_left_title} onChange={(e) => setDraft({ ...draft, sig_left_title: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-500">{tx("सहायक क्याम्पस प्रमुख", "Assistant Campus Chief")}</label>
+                    <input className="field mt-1 text-sm" value={draft.sig_mid_name} onChange={(e) => setDraft({ ...draft, sig_mid_name: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-500">{tx("बीच पद", "Center title")}</label>
+                    <input className="field mt-1 text-sm" value={draft.sig_mid_title} onChange={(e) => setDraft({ ...draft, sig_mid_title: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-500">{tx("क्याम्पस प्रमुख (स्वतः)", "Campus Chief (auto)")}</label>
+                    <input className="field mt-1 text-sm" value={draft.sig_right_name} onChange={(e) => setDraft({ ...draft, sig_right_name: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-500">{tx("दायाँ पद", "Right title")}</label>
+                    <input className="field mt-1 text-sm" value={draft.sig_right_title} onChange={(e) => setDraft({ ...draft, sig_right_title: e.target.value })} />
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div className="flex justify-end gap-2">
+            <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3.5 dark:border-slate-700 dark:bg-slate-800/60">
               <button type="button" className="btn-ghost text-xs" onClick={() => setRoutineModalOpen(false)}>{tx("रद्द गर्नुहोस्", "Cancel")}</button>
-              <button type="submit" className="btn-primary text-xs">
-                <Save className="h-3.5 w-3.5" aria-hidden="true" /> {tx("सुरक्षित गर्नुहोस्", "Save")}
+              <button type="submit" className="btn text-xs">
+                <Save className="h-4 w-4" aria-hidden="true" /> {tx("सुरक्षित गर्नुहोस्", "Save")}
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* Cell Editor Modal */}
-      {editingCell && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 print:hidden">
-          <form onSubmit={handleSaveCell} className="w-full max-w-md space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
-            <div className="flex items-start justify-between border-b border-slate-200 pb-2 dark:border-slate-700">
-              <div>
-                <h3 className="text-sm font-semibold">
-                  {editingCell.row.year_label}
-                  {editingCell.row.group_label ? ` (${editingCell.row.group_label})` : ""}
-                </h3>
-                <p className="text-xs text-slate-500">{editingCell.slot.time_range}</p>
-              </div>
-              <button type="button" className="btn-ghost p-1" onClick={() => setEditingCell(null)}>
+      {/* COPY ROUTINE TO ANOTHER YEAR / SEASON / SHIFT MODAL */}
+      {copyModalOpen && activeRoutine && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs print:hidden">
+          <form onSubmit={handleConfirmCopy} className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="flex items-center justify-between bg-gradient-to-r from-indigo-600 to-indigo-700 px-5 py-3.5 text-white">
+              <h3 className="flex items-center gap-2 text-sm font-bold">
+                <Copy className="h-4 w-4" aria-hidden="true" />
+                {tx("रूटिन अर्को वर्ष / सिफ्टमा सार्नुहोस्", "Copy Routine to Another Year / Shift")}
+              </h3>
+              <button type="button" className="rounded-lg p-1 text-white/80 hover:bg-white/15" onClick={() => setCopyModalOpen(false)}>
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
-
-            <div className="space-y-3">
+            <div className="space-y-3 p-5">
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                {tx("यस रूटिनका सबै घण्टी, कक्षा, विषय, कोठा र शिक्षकहरू नयाँ शैक्षिक वर्ष वा मौसम/सिफ्टमा कपी हुन्छन्।", "All periods, classes, subjects, rooms, and teachers will be copied cleanly.")}
+              </p>
               <div>
-                <label className="text-xs text-slate-500">{tx("विषय (Subject)", "Subject")}</label>
-                <input
-                  list="routine-subject-suggestions"
-                  className="field mt-1 py-1.5 text-sm"
-                  value={cellSubject}
-                  onChange={(e) => setCellSubject(e.target.value)}
-                  placeholder="e.g. ECO, Account, Tax"
-                  autoFocus
-                />
-                <datalist id="routine-subject-suggestions">
-                  {rt.subjectSuggestions.map((s) => (
-                    <option key={s} value={s} />
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-300">{tx("लक्षित शैक्षिक वर्ष", "Target Academic Year")}</label>
+                <select
+                  className="field mt-1 text-sm"
+                  value={copyYearId}
+                  onChange={(e) => {
+                    const yId = e.target.value;
+                    setCopyYearId(yId);
+                    const startIso = rt.lookupDefaultClassStart(activeRoutine.department_id, yId || null);
+                    if (startIso) setCopyEffectiveIso(startIso);
+                  }}
+                >
+                  {rt.academicYears.map((y) => (
+                    <option key={y.id} value={y.id}>{y.name}</option>
                   ))}
-                </datalist>
+                </select>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs text-slate-500">{tx("कोड नं. (Code No)", "Code No")}</label>
-                  <input className="field mt-1 py-1.5 text-sm" value={cellCode} onChange={(e) => setCellCode(e.target.value)} placeholder="e.g. 207" />
+                  <label className="text-xs font-medium text-slate-600 dark:text-slate-300">{tx("मौसम", "Season")}</label>
+                  <select className="field mt-1 text-sm" value={copySeason} onChange={(e) => setCopySeason(e.target.value as RoutineSeason)}>
+                    <option value="summer">{tx("गर्मी", "Summer")}</option>
+                    <option value="winter">{tx("जाडो", "Winter")}</option>
+                    <option value="all">{tx("सधैँ", "All-year")}</option>
+                  </select>
                 </div>
                 <div>
-                  <label className="text-xs text-slate-500">{tx("कोठा नं. (Room No)", "Room No")}</label>
-                  <input className="field mt-1 py-1.5 text-sm" value={cellRoom} onChange={(e) => setCellRoom(e.target.value)} placeholder="e.g. 110" />
+                  <label className="text-xs font-medium text-slate-600 dark:text-slate-300">{tx("सिफ्ट", "Shift")}</label>
+                  <select className="field mt-1 text-sm" value={copyShift} onChange={(e) => setCopyShift(e.target.value as RoutineShift)}>
+                    <option value="morning">{tx("बिहान", "Morning")}</option>
+                    <option value="day">{tx("दिउँसो", "Day")}</option>
+                    <option value="evening">{tx("साँझ", "Evening")}</option>
+                  </select>
                 </div>
               </div>
+              <DateField label={tx("नयाँ लागू मिति", "New Effective From")} value={copyEffectiveIso} onChange={setCopyEffectiveIso} />
               <div>
-                <label className="text-xs text-slate-500">{tx("शिक्षक (Teacher)", "Teacher")}</label>
-                <input className="field mt-1 py-1.5 text-sm" value={cellTeacher} onChange={(e) => setCellTeacher(e.target.value)} placeholder="e.g. AP, NPS, BA" />
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-300">{tx("शीर्षक", "Title")}</label>
+                <input className="field mt-1 text-sm" value={copyTitle} onChange={(e) => setCopyTitle(e.target.value)} required />
               </div>
             </div>
-
-            <div className="flex justify-end gap-2">
-              <button type="button" className="btn-ghost text-xs" onClick={() => setEditingCell(null)}>{tx("बन्द गर्नुहोस्", "Close")}</button>
-              <button type="submit" disabled={savingCell} className="btn-primary text-xs">
-                <Save className="h-3.5 w-3.5" aria-hidden="true" /> {savingCell ? tx("सेभ हुँदैछ…", "Saving…") : tx("सेभ गर्नुहोस्", "Save")}
+            <div className="flex justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3 dark:border-slate-700 dark:bg-slate-800/60">
+              <button type="button" className="btn-ghost text-xs" onClick={() => setCopyModalOpen(false)}>{tx("रद्द", "Cancel")}</button>
+              <button type="submit" disabled={copyBusy} className="btn text-xs">
+                <Copy className="h-4 w-4" aria-hidden="true" /> {copyBusy ? tx("सार्दैछ…", "Copying…") : tx("कपी गर्नुहोस्", "Copy routine")}
               </button>
             </div>
           </form>

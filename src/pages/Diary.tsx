@@ -9,6 +9,7 @@ import { useDiary, bsFromIso, isEditable, isValidBs, todayIso, loadEntryAttendan
 import { loadSections, loadDiaryRoster, type DiarySection, type DiaryRosterStudent } from "../hooks/useDiaryRoster";
 import DiaryEntryForm from "../components/diary/DiaryEntryForm";
 import DiaryFilters, { type Option } from "../components/diary/DiaryFilters";
+import TeacherRoutineStrip from "../components/diary/TeacherRoutineStrip";
 import DiaryTable from "../components/diary/DiaryTable";
 import DiaryMobileCards from "../components/diary/DiaryMobileCards";
 import RecordModal from "../components/common/RecordModal";
@@ -302,6 +303,7 @@ export default function Diary() {
         </div>
       )}
 
+      <TeacherRoutineStrip onQuickLog={(csId) => { setEditingId(null); setDraft({ ...emptyDraft(), classSubjectId: csId }); setFormOpen(true); }} />
       <DiaryFilters
         search={search} onSearch={setSearch}
         month={month} onMonth={setMonth} monthOptions={monthOptions}
