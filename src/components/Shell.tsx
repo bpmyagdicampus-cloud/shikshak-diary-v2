@@ -320,6 +320,7 @@ export default function Shell() {
           </TabPane>
         ))}
       </main>
+      <GlobalNoticePopup />
     </div>
   );
 }
@@ -353,7 +354,6 @@ function Seg({ value, onChange, options }: { value: string; onChange: (v: string
           {o.icon && <o.icon className="h-4 w-4" aria-hidden="true" />}{o.l}
         </button>
       ))}
-      <GlobalNoticePopup />
     </div>
   );
 }
