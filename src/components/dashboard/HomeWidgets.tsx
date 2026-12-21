@@ -81,7 +81,7 @@ export function CampusCard({
   return (
     <section className="home-box overflow-hidden bg-white dark:bg-slate-900">
       <div className={`h-1.5 bg-gradient-to-r ${sky.topBar}`} />
-      <div className="flex flex-col gap-5 p-5 sm:flex-row sm:items-center sm:p-6">
+      <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:gap-5 sm:p-6">
         <div className="flex min-w-0 flex-1 items-center gap-4">
           <div className="flex shrink-0 flex-col items-center gap-1.5">
             {info?.logoUrl ? (
@@ -104,7 +104,7 @@ export function CampusCard({
           <div className="min-w-0">
             <h1 className="truncate text-xl font-bold leading-tight sm:text-2xl">{name || tx("क्याम्पस", "Campus")}</h1>
             {address && <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{address}</p>}
-            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600 dark:text-slate-300">
+            <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
               {info?.phone && <span className="inline-flex items-center gap-1.5"><Phone className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" aria-hidden="true" /><span className="num">{info.phone}</span></span>}
               {info?.email && <span className="inline-flex items-center gap-1.5"><Mail className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" aria-hidden="true" /><span className="break-all">{info.email}</span></span>}
               {info?.website && <span className="inline-flex items-center gap-1.5"><Globe className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" aria-hidden="true" /><span className="break-all">{info.website}</span></span>}

@@ -64,7 +64,6 @@ export default function Dashboard() {
   const { tx } = useT();
   const { profile, can } = useAuth();
   const navigate = useNavigate();
-  const campusName = useAuthStore((s) => s.campuses.find((c) => c.id === s.currentCampusId)?.name ?? "");
   const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
 
   const isStaff = can.campusAdmin || can.deptHead;
@@ -155,7 +154,6 @@ export default function Dashboard() {
   const greeting = hour >= 5 && hour < 12 ? tx("शुभ प्रभात", "Good morning") : hour >= 12 && hour < 17 ? tx("शुभ दिन", "Good afternoon") : hour >= 17 && hour < 20 ? tx("शुभ सन्ध्या", "Good evening") : tx("शुभ रात्रि", "Good night");
   const today = todayIso();
   const fullUserName = profile?.full_name || profile?.email || "";
-  const firstName = fullUserName.split(" ")[0];
 
   const renderWidget = (id: WidgetId): ReactNode => {
     switch (id) {
@@ -223,44 +221,35 @@ export default function Dashboard() {
         weather={weather}
       />
 
-      {/* Action bar + compact right-side Edit Dashboard icon */}
+      {/* Action bar: MY DASHBOARD + सानो Edit चिन्ह; छेउमा New note र New diary मात्र */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+        <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
           <LayoutGrid className="h-4 w-4 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
           <span>{tx("मेरो ड्यासबोर्ड", "MY DASHBOARD")}</span>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <DashboardHeader
-            name={firstName}
-            greeting={greeting}
-            dateBs={displayDate(today, "bs")}
-            dateAd={displayDate(today, "ad")}
-            campusName={campusName}
-            canDiary={can.teacher}
-            canPlans={can.teacher || can.deptHead || can.campusAdmin}
-            canStudents={isStaff}
-            canNotes={true}
-            onNotes={() => navigate("/records?tab=notes")}
-            onDiary={() => navigate("/diary")}
-            onPlans={() => navigate("/plans")}
-            onStudents={() => navigate("/students")}
-          />
-
           <button
             type="button"
             onClick={() => setEditMode((v) => !v)}
             title={tx("होम ड्यासबोर्ड सम्पादन गर्नुहोस्", "Edit home dashboard")}
             aria-label={tx("होम ड्यासबोर्ड सम्पादन गर्नुहोस्", "Edit home dashboard")}
-            className={`inline-flex h-10 w-10 items-center justify-center rounded-lg border shadow-sm transition-colors ${
+            className={`ml-0.5 inline-flex h-6 w-6 items-center justify-center rounded-md border transition-colors ${
               editMode
                 ? "border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700"
-                : "border-indigo-200/80 bg-white text-slate-600 hover:border-indigo-400 hover:bg-indigo-50/50 hover:text-indigo-700 dark:border-indigo-500/30 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
+                : "border-slate-200 bg-white/80 text-slate-400 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-indigo-500 dark:hover:text-indigo-300"
             }`}
           >
-            {editMode ? <Check className="h-4 w-4" aria-hidden="true" /> : <Pencil className="h-4 w-4" aria-hidden="true" />}
+            {editMode ? <Check className="h-3 w-3" aria-hidden="true" /> : <Pencil className="h-3 w-3" aria-hidden="true" />}
           </button>
         </div>
+
+        <DashboardHeader
+          canDiary={can.teacher || isStaff}
+          canNotes={true}
+          onNotes={() => navigate("/records?tab=notes")}
+          onDiary={() => {
+            navigate("/diary");
+            window.setTimeout(() => window.dispatchEvent(new CustomEvent("sd:open-new-diary")), 60);
+          }}
+        />
       </div>
 
       {/* Edit Mode Banner & Controls */}

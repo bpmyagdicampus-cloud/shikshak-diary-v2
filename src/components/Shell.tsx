@@ -3,7 +3,7 @@ import { NavLink, useLocation, useNavigate, useOutlet } from "react-router-dom";
 import {
   Home, NotebookPen, CalendarRange, Users, GraduationCap, ClipboardList, BarChart3, ShieldCheck,
   Settings, Building2, School, BookMarked, CalendarDays, Layers, Menu, X, Search,
-  ChevronDown, Sun, Moon, Bell, FileText, StickyNote, Eye, CheckSquare, Activity,
+  ChevronDown, Sun, Moon, Bell, FileText, StickyNote, Eye, CheckSquare, Activity, LogOut,
 } from "lucide-react";
 import { useAuth } from "../lib/auth";
 import { useT } from "../lib/i18n";
@@ -15,6 +15,9 @@ import ProfileMenu from "./profile/ProfileMenu";
 import GlobalNoticePopup from "./common/NoticePopupModal";
 import NotificationBell from "./common/NotificationBell";
 import { FormSlotContext } from "../lib/formSlot";
+import FloatingDiaryButton from "./common/FloatingDiaryButton";
+import MobileBottomNav from "./mobile/MobileBottomNav";
+import { clearAllDrafts } from "../hooks/usePersistedModal";
 
 /**
  * v3 Shell:
@@ -34,7 +37,7 @@ const MAX_TABS = 12;
 const pathOf = (to: string) => to.split("?")[0];
 
 export default function Shell() {
-  const { can, orgOptions, activeOrgId, setActiveOrg } = useAuth();
+  const { profile, can, signOut, orgOptions, activeOrgId, setActiveOrg } = useAuth();
   const { lang, setLang, tx, pick } = useT();
   const location = useLocation();
   const navigate = useNavigate();
@@ -182,24 +185,42 @@ export default function Shell() {
 
   const campusLabel = (o: { name: string; name_en: string | null }) => pick(o.name, o.name_en);
   const today = todayIso();
+  const userFullName = profile?.full_name || profile?.email || "";
+  const userInitials = userFullName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? "")
+    .join("") || "U";
+  const roleLabel = can.superAdmin
+    ? tx("सुपर एडमिन", "Super Admin")
+    : can.campusAdmin
+      ? tx("क्याम्पस एडमिन", "Campus Admin")
+      : can.deptHead
+        ? tx("विभागीय प्रमुख", "Head of Department")
+        : can.teacher
+          ? tx("शिक्षक", "Teacher")
+          : tx("विद्यार्थी", "Student");
+  const activeCampusObj = orgOptions.find((o) => o.id === activeOrgId);
+  const activeCampusName = activeCampusObj ? campusLabel(activeCampusObj) : "";
 
   const topCls = (active: boolean) =>
     `inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[13.5px] xl:px-3 xl:text-[14px] font-semibold transition-colors ${active ? "bg-white/15 text-white ring-1 ring-white/25" : "text-indigo-100 hover:bg-white/10 hover:text-white"}`;
   const menuActive = (m: MenuItem) => (m.to ? isLeafActive(m.to) : (m.children ?? []).some((c) => pathOf(c.to) === location.pathname));
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <header ref={headerRef} className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 print:hidden">
-        <div className="flex h-16 items-center gap-3 px-4 sm:px-6">
-          <button type="button" className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 lg:hidden dark:text-slate-300 dark:hover:bg-slate-800" onClick={() => setDrawerOpen(true)} aria-label={tx("मेनु खोल्नुहोस्", "Open menu")}>
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <header ref={headerRef} className="sticky top-0 z-40 w-full border-b border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 print:hidden">
+        <div className="flex h-14 w-full items-center gap-1.5 px-2.5 sm:h-16 sm:gap-3 sm:px-6">
+          <button type="button" className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 lg:hidden dark:text-slate-300 dark:hover:bg-slate-800" onClick={() => setDrawerOpen(true)} aria-label={tx("मेनु खोल्नुहोस्", "Open menu")}>
             <Menu className="h-5 w-5" aria-hidden="true" />
           </button>
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-sm font-bold text-white">S</span>
+          <div className={`min-w-0 shrink-0 items-center gap-2 ${orgOptions.length > 0 ? "hidden sm:flex" : "flex"}`}>
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-sm font-bold text-white sm:h-9 sm:w-9">S</span>
             <span className="hidden truncate text-base font-semibold sm:block">Shikshak Diary</span>
           </div>
           {orgOptions.length > 0 && (
-            <select aria-label={tx("क्याम्पस", "Campus")} className="h-9 max-w-[14rem] truncate rounded-lg border border-slate-200 bg-white px-2 text-sm dark:border-slate-700 dark:bg-slate-800" value={activeOrgId} onChange={(e) => setActiveOrg(e.target.value)}>
+            <select aria-label={tx("क्याम्पस", "Campus")} className="h-9 min-w-0 flex-1 truncate rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium sm:flex-initial sm:max-w-[14rem] sm:text-sm dark:border-slate-700 dark:bg-slate-800" value={activeOrgId} onChange={(e) => setActiveOrg(e.target.value)}>
               {orgOptions.map((o) => <option key={o.id} value={o.id}>{campusLabel(o)}</option>)}
             </select>
           )}
@@ -217,10 +238,11 @@ export default function Shell() {
               </ul>
             )}
           </label>
+          <div className="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
           <NotificationBell />
           <div className="relative">
-            <button type="button" className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800" aria-expanded={settingsOpen} aria-label={tx("सेटिङ", "Settings")} onClick={() => setSettingsOpen((v) => !v)}>
-              <Settings className="h-5 w-5" aria-hidden="true" />
+            <button type="button" className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 sm:h-10 sm:w-10 dark:text-slate-300 dark:hover:bg-slate-800" aria-expanded={settingsOpen} aria-label={tx("सेटिङ", "Settings")} onClick={() => setSettingsOpen((v) => !v)}>
+              <Settings className="h-4.5 w-4.5 sm:h-5 sm:w-5" aria-hidden="true" />
             </button>
             {settingsOpen && (
               <div className="absolute right-0 top-12 z-50 w-72 space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-slate-900">
@@ -237,6 +259,7 @@ export default function Shell() {
             )}
           </div>
           <ProfileMenu />
+          </div>
         </div>
 
         {/* माथिको मेनु: सबमेनु तल झुण्डिन्छ */}
@@ -291,29 +314,92 @@ export default function Shell() {
         </div>
       </header>
 
-      {/* मोबाइल drawer: रुख जस्तो (collapsible) मेनु */}
+      {/* मोबाइल नेटिभ शैलीको स्लाइड-आउट ड्रअर (माथि प्रोफाइल कार्ड + सफा सेतो मेनु + तल थिम/भाषा/लग-आउट) */}
       {drawerOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
-          <button type="button" className="absolute inset-0 bg-slate-900/40" aria-label={tx("बन्द गर्नुहोस्", "Close")} onClick={() => setDrawerOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-indigo-700 text-white shadow-2xl">
-            <div className="flex h-16 items-center justify-between px-4">
-              <span className="font-semibold">Shikshak Diary</span>
-              <button type="button" className="inline-flex h-10 w-10 items-center justify-center rounded-lg hover:bg-white/10" onClick={() => setDrawerOpen(false)} aria-label={tx("बन्द गर्नुहोस्", "Close")}><X className="h-5 w-5" aria-hidden="true" /></button>
+          <button type="button" className="absolute inset-0 bg-slate-950/45 backdrop-blur-[1px]" aria-label={tx("बन्द गर्नुहोस्", "Close")} onClick={() => setDrawerOpen(false)} />
+          <aside className="absolute inset-y-0 left-0 flex w-80 max-w-[85vw] flex-col bg-white text-slate-800 shadow-2xl dark:bg-slate-900 dark:text-slate-100">
+            {/* शीर्ष प्रोफाइल बक्स */}
+            <div className="bg-gradient-to-br from-indigo-700 via-indigo-600 to-violet-600 px-4 pb-4 pt-5 text-white">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white/20 text-base font-bold text-white ring-2 ring-white/40">
+                    {userInitials}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold leading-tight">{userFullName || "Shikshak Diary"}</p>
+                    <span className="mt-1 inline-block rounded-full bg-white/20 px-2 py-0.5 text-[10.5px] font-semibold text-white">
+                      {roleLabel}
+                    </span>
+                  </div>
+                </div>
+                <button type="button" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white/85 hover:bg-white/15" onClick={() => setDrawerOpen(false)} aria-label={tx("बन्द गर्नुहोस्", "Close")}>
+                  <X className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </div>
+              {activeCampusName && (
+                <p className="mt-2.5 truncate rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-medium text-indigo-100">
+                  {activeCampusName}
+                </p>
+              )}
             </div>
-            <nav className="flex-1 overflow-y-auto px-2 pb-6">
+
+            {/* मेनु सूची */}
+            <nav className="flex-1 space-y-0.5 overflow-y-auto px-2.5 py-3">
               {visible.map((m) =>
                 m.to ? (
-                  <NavLink key={m.key} to={m.to} end className={() => topCls(isLeafActive(m.to as string))} onClick={() => setDrawerOpen(false)}><m.icon className="h-4 w-4" aria-hidden="true" />{label(m)}</NavLink>
+                  <NavLink
+                    key={m.key}
+                    to={m.to}
+                    end
+                    onClick={() => setDrawerOpen(false)}
+                    className={() =>
+                      `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
+                        isLeafActive(m.to as string)
+                          ? "bg-indigo-50 font-semibold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-200"
+                          : "text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                      }`
+                    }
+                  >
+                    <m.icon className="h-4.5 w-4.5 shrink-0 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+                    <span className="truncate">{label(m)}</span>
+                  </NavLink>
                 ) : (
                   <div key={m.key}>
-                    <button type="button" aria-expanded={expanded === m.key} onClick={() => setExpanded(expanded === m.key ? null : m.key)} className={`${topCls(false)} w-full justify-between`}>
-                      <span className="inline-flex items-center gap-2"><m.icon className="h-4 w-4" aria-hidden="true" />{label(m)}</span>
-                      <ChevronDown className={`h-4 w-4 transition-transform ${expanded === m.key ? "rotate-180" : ""}`} aria-hidden="true" />
+                    <button
+                      type="button"
+                      aria-expanded={expanded === m.key}
+                      onClick={() => setExpanded(expanded === m.key ? null : m.key)}
+                      className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
+                        menuActive(m)
+                          ? "bg-indigo-50/70 font-semibold text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-200"
+                          : "text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                      }`}
+                    >
+                      <span className="inline-flex min-w-0 items-center gap-3">
+                        <m.icon className="h-4.5 w-4.5 shrink-0 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+                        <span className="truncate">{label(m)}</span>
+                      </span>
+                      <ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${expanded === m.key ? "rotate-180" : ""}`} aria-hidden="true" />
                     </button>
                     {expanded === m.key && (
-                      <div className="ml-4 border-l border-white/20 pl-2">
+                      <div className="ml-5 mt-0.5 space-y-0.5 border-l-2 border-indigo-100 pl-2.5 dark:border-slate-700">
                         {(m.children ?? []).filter((c) => c.show).map((c) => (
-                          <NavLink key={c.to} to={c.to} className={() => `flex items-center gap-2 rounded-lg border px-2.5 py-2 text-[12.5px] transition-colors ${isLeafActive(c.to) ? "border-white/40 bg-white/15 font-semibold text-white" : "border-transparent text-indigo-100 hover:bg-white/10 hover:text-white"}`} onClick={() => setDrawerOpen(false)}><c.icon className="h-3.5 w-3.5" aria-hidden="true" />{label(c)}</NavLink>
+                          <NavLink
+                            key={c.to}
+                            to={c.to}
+                            onClick={() => setDrawerOpen(false)}
+                            className={() =>
+                              `flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] transition-colors ${
+                                isLeafActive(c.to)
+                                  ? "bg-indigo-50 font-semibold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-200"
+                                  : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                              }`
+                            }
+                          >
+                            <c.icon className="h-3.5 w-3.5 shrink-0 text-indigo-500 dark:text-indigo-400" aria-hidden="true" />
+                            <span className="truncate">{label(c)}</span>
+                          </NavLink>
                         ))}
                       </div>
                     )}
@@ -321,17 +407,52 @@ export default function Shell() {
                 )
               )}
             </nav>
+
+            {/* तल द्रुत थिम, भाषा र लग-आउट */}
+            <div className="space-y-2 border-t border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-950/60">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+                  className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  {theme === "dark" ? <Sun className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" /> : <Moon className="h-3.5 w-3.5 text-indigo-600" aria-hidden="true" />}
+                  {theme === "dark" ? tx("उज्यालो", "Light") : tx("गाढा", "Dark")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLang(lang === "ne" ? "en" : "ne")}
+                  className="inline-flex h-9 flex-1 items-center justify-center rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  {lang === "ne" ? "English" : "नेपाली"}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  clearAllDrafts(profile?.id);
+                  void signOut();
+                }}
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-rose-200 bg-rose-50/70 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-400"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                {tx("लग-आउट", "Log Out")}
+              </button>
+            </div>
           </aside>
         </div>
       )}
 
-      <main className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+      <main className="mx-auto w-full max-w-7xl px-3 pb-24 pt-4 sm:px-6 sm:pt-6 lg:px-8 lg:pb-6">
         {tabs.map((k) => (
           <TabPane key={k} active={k === currentKey}>
             {cache.current.get(k)}
           </TabPane>
         ))}
       </main>
+      <MobileBottomNav onOpenMenu={() => setDrawerOpen(true)} />
+      {(can.teacher || can.deptHead || can.campusAdmin) && <FloatingDiaryButton />}
       <GlobalNoticePopup />
     </div>
   );

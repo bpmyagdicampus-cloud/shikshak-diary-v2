@@ -78,6 +78,16 @@ export default function Diary() {
   }, []);
   usePersistedModal("diary:form", persistedForm, restoreForm, () => true);
 
+  // स्क्रिनमा सर्ने "नयाँ डायरी" बटन थिच्दा सिधै नयाँ फारम खोल्ने
+  useEffect(() => {
+    const onOpenNew = () => {
+      setEditingId(null);
+      setFormOpen(true);
+    };
+    window.addEventListener("sd:open-new-diary", onOpenNew);
+    return () => window.removeEventListener("sd:open-new-diary", onOpenNew);
+  }, []);
+
   const csById = useMemo(() => new Map(diary.classSubjects.map((c) => [c.id, c])), [diary.classSubjects]);
 
   const rows: DiaryRow[] = useMemo(
