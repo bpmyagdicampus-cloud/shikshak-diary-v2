@@ -1,0 +1,142 @@
+import { useEffect, useState } from "react";
+import { supabase } from "../../lib/supabase";
+import { useAuthStore } from "../../lib/store";
+import { useT } from "../../lib/i18n";
+
+export interface ReportOrgInfo {
+  name: string;
+  name_en: string | null;
+  address: string | null;
+  address_en: string | null;
+  phone: string | null;
+  email: string | null;
+  website: string | null;
+  logo_url: string | null;
+  head_name: string | null;
+}
+
+export function useReportOrg(): ReportOrgInfo | null {
+  const orgId = useAuthStore((s) => s.currentCampusId);
+  const [org, setOrg] = useState<ReportOrgInfo | null>(null);
+
+  useEffect(() => {
+    if (!orgId) {
+      setOrg(null);
+      return;
+    }
+    let alive = true;
+    supabase
+      .from("organizations")
+      .select("name,name_en,address,address_en,phone,email,website,logo_url,head_name")
+      .eq("id", orgId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (alive) setOrg((data as ReportOrgInfo | null) ?? null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [orgId]);
+
+  return org;
+}
+
+interface LetterheadProps {
+  campusName: string;
+  campusAddress?: string;
+  campusPhone?: string;
+  campusEmail?: string;
+  campusWebsite?: string;
+  campusLogo?: string;
+  title: string;
+  metaLine?: string;
+}
+
+export function ReportLetterhead({
+  campusName,
+  campusAddress,
+  campusPhone,
+  campusEmail,
+  campusWebsite,
+  campusLogo,
+  title,
+  metaLine,
+}: LetterheadProps) {
+  const { tx, lang } = useT();
+  const contact = [
+    campusPhone ? `${tx("फोन", "Phone")}: ${campusPhone}` : "",
+    campusEmail || "",
+    campusWebsite || "",
+  ].filter(Boolean);
+
+  return (
+    <header
+      className={`mb-4 border-b-2 border-black pb-2.5 text-center ${lang === "ne" ? "report-ne" : "report-en"}`}
+      data-lang={lang}
+    >
+      <div className="flex items-center justify-center gap-3">
+        {campusLogo && (
+          <img
+            src={campusLogo}
+            alt={campusName}
+            className="h-14 w-14 shrink-0 object-contain"
+          />
+        )}
+        <div className="min-w-0">
+          <h1 className={lang === "ne" ? "text-[19pt] font-bold leading-tight" : "text-lg font-bold leading-tight"}>
+            {campusName}
+          </h1>
+          {campusAddress && (
+            <p className={lang === "ne" ? "text-[12pt] leading-snug" : "text-[11px] leading-snug"}>
+              {campusAddress}
+            </p>
+          )}
+          {contact.length > 0 && (
+            <p className={lang === "ne" ? "text-[11pt] leading-snug text-slate-800" : "text-[10.5px] leading-snug text-slate-700"}>
+              {contact.join("  |  ")}
+            </p>
+          )}
+        </div>
+      </div>
+      <h2 className={`mt-2.5 font-bold underline ${lang === "ne" ? "text-[15.5pt]" : "text-sm"}`}>
+        {title}
+      </h2>
+      {metaLine && (
+        <p className={lang === "ne" ? "mt-1 text-[11.5pt]" : "mt-1 text-[11px]"}>
+          {metaLine}
+        </p>
+      )}
+    </header>
+  );
+}
+
+export interface SignatureSlot {
+  role: string;
+  name?: string;
+}
+
+export function ReportSignatures({ signatures }: { signatures: SignatureSlot[] }) {
+  const { lang } = useT();
+  const cols =
+    signatures.length === 2
+      ? "grid-cols-2"
+      : signatures.length === 4
+        ? "grid-cols-4"
+        : "grid-cols-3";
+
+  return (
+    <footer className={`mt-14 grid ${cols} gap-6 ${lang === "ne" ? "report-ne" : "report-en"}`}>
+      {signatures.map((s) => (
+        <div key={s.role} className="text-center">
+          <div className="mb-1 h-10 border-b border-black" />
+          <p className={lang === "ne" ? "text-[12pt] font-bold leading-tight" : "text-[11px] font-semibold leading-tight"}>
+            {s.name || "\u00a0"}
+          </p>
+          <p className={lang === "ne" ? "text-[11.5pt] leading-tight" : "text-[11px] leading-tight"}>
+            {s.role}
+          </p>
+        </div>
+      ))}
+    </footer>
+  );
+}

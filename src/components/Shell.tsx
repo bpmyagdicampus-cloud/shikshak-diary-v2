@@ -66,61 +66,65 @@ export default function Shell() {
 
   const menus: MenuItem[] = [
     { key: "home", ne: "गृहपृष्ठ", en: "Home", icon: Home, show: true, to: "/" },
-    { key: "diary", ne: "दैनिक डायरी", en: "Daily diary", icon: NotebookPen, show: can.teacher, to: "/diary" },
-    { key: "sqc", ne: "SQC गुणस्तर नियन्त्रण", en: "SQC quality control", icon: CheckSquare, show: can.student || can.teacher || can.deptHead || can.campusAdmin || can.superAdmin, to: "/sqc" },
     {
-      key: "plans", ne: "शिक्षण योजना", en: "Teaching plans", icon: CalendarRange, show: can.teacher || can.deptHead || can.campusAdmin,
+      key: "teaching", ne: "पठनपाठन", en: "Teaching", icon: NotebookPen, show: can.teacher || can.deptHead || can.campusAdmin,
       children: [
+        { to: "/diary", ne: "दैनिक डायरी", en: "Daily diary", icon: NotebookPen, show: can.teacher },
         { to: "/plans?tab=units", ne: "वार्षिक / एकाइ योजना", en: "Annual / unit plan", icon: FileText, show: true },
         { to: "/plans?tab=lessons", ne: "दैनिक पाठ योजना", en: "Daily lesson plans", icon: NotebookPen, show: true },
         { to: "/plans?tab=blended", ne: "ब्लेन्डेड पाठ योजना", en: "Blended lesson plans", icon: Layers, show: true },
-        { to: "/plans?tab=approve", ne: "स्वीकृति", en: "Approvals", icon: CheckSquare, show: canApprove },
+        { to: "/plans?tab=approve", ne: "पाठ योजना स्वीकृति", en: "Plan approvals", icon: CheckSquare, show: canApprove },
+        { to: "/department/routine", ne: "दैनिक कक्षा तालिका (रूटिन)", en: "Daily class routine", icon: CalendarRange, show: true },
       ],
     },
-    { key: "students", ne: "विद्यार्थी", en: "Students", icon: Users, show: can.campusAdmin || can.deptHead, to: "/students" },
     {
-      key: "records", ne: "रेकर्ड", en: "Records", icon: ClipboardList, show: can.teacher || can.deptHead || can.campusAdmin,
+      key: "students", ne: "विद्यार्थी र SQC", en: "Students & SQC", icon: Users, show: can.student || can.teacher || can.deptHead || can.campusAdmin || can.superAdmin,
       children: [
-        { to: "/records?tab=assessment", ne: "विद्यार्थी मूल्याङ्कन", en: "Student assessment", icon: ClipboardList, show: true },
+        { to: "/students", ne: "विद्यार्थी सूची", en: "Students", icon: Users, show: can.campusAdmin || can.deptHead },
+        { to: "/records?tab=assessment", ne: "विद्यार्थी मूल्याङ्कन", en: "Student assessment", icon: ClipboardList, show: can.teacher || can.deptHead || can.campusAdmin },
+        { to: "/sqc", ne: "SQC गुणस्तर नियन्त्रण", en: "SQC quality control", icon: CheckSquare, show: true },
+      ],
+    },
+    {
+      key: "growth", ne: "शिक्षक विकास", en: "Teacher growth", icon: Activity, show: can.teacher || can.deptHead || can.campusAdmin,
+      children: [
         { to: "/records?tab=research", ne: "अनुसन्धान र क्रियाकलाप", en: "Research & activities", icon: Activity, show: true },
         { to: "/records?tab=peer", ne: "सहकर्मी अवलोकन", en: "Peer observation", icon: Eye, show: true },
         { to: "/records?tab=notes", ne: "नोट र रिमाइन्डर", en: "Notes & reminders", icon: StickyNote, show: true },
+      ],
+    },
+    {
+      key: "department", ne: "विभाग र प्रशासन", en: "Department & admin", icon: Layers, show: can.campusAdmin || can.deptHead || can.teacher,
+      children: [
+        { to: "/department/academic-calendar", ne: "शैक्षिक कार्यतालिका", en: "Academic calendar", icon: CalendarDays, show: true },
         { to: "/records?tab=leave", ne: "बिदा व्यवस्थापन", en: "Leave requests", icon: CalendarDays, show: true },
+        { to: "/department/quality", ne: "प्रशासनिक तथा गुणस्तर (QAA)", en: "Admin & quality (QAA)", icon: ShieldCheck, show: true },
       ],
     },
     {
       key: "reports", ne: "प्रतिवेदन", en: "Reports", icon: BarChart3, show: can.teacher || can.campusAdmin || can.deptHead || can.superAdmin,
       children: [
-        { to: "/reports", ne: "मासिक कार्यसम्पादन प्रतिवेदन", en: "Monthly performance report", icon: BarChart3, show: can.teacher || can.campusAdmin || can.deptHead || can.superAdmin },
-        { to: "/reports/teachers", ne: "शिक्षक प्रतिवेदन (डायरी / योजना / गतिविधि)", en: "Teacher's reports", icon: Users, show: can.teacher || can.campusAdmin || can.deptHead || can.superAdmin },
-        { to: "/audit", ne: "गतिविधि अभिलेख", en: "Audit logs", icon: ShieldCheck, show: canApprove },
+        { to: "/reports", ne: "मासिक कार्यसम्पादन प्रतिवेदन", en: "Monthly performance report", icon: BarChart3, show: true },
+        { to: "/reports/teachers", ne: "शिक्षक प्रतिवेदन", en: "Teacher's reports", icon: Users, show: true },
+        { to: "/department/sqc-comparison", ne: "SQC बनाम डायरी तुलना", en: "SQC vs teacher diary", icon: BarChart3, show: can.campusAdmin || can.deptHead || can.superAdmin },
       ],
     },
     { key: "notices", ne: "सूचना बोर्ड", en: "Notices", icon: Bell, show: true, to: "/notices" },
     {
-      key: "setup", ne: "सेटअप", en: "Setup", icon: Settings, show: can.campusAdmin || can.superAdmin,
+      key: "setup", ne: "सेटअप र प्रणाली", en: "Setup & system", icon: Settings, show: can.campusAdmin || can.superAdmin || canApprove,
       children: [
         { to: "/orgs", ne: "क्याम्पस सूची", en: "Organizations", icon: Building2, show: can.superAdmin },
+        { to: "/superadmins", ne: "सुपर एडमिन", en: "Super admins", icon: GraduationCap, show: can.superAdmin },
         { to: "/campus", ne: "क्याम्पस प्रोफाइल", en: "Campus profile", icon: School, show: can.campusAdmin },
         { to: "/departments", ne: "विभाग र कार्यक्रम", en: "Departments & programs", icon: Layers, show: can.campusAdmin },
-        { to: "/classes", ne: "कक्षा र सेक्सन", en: "Classes & sections", icon: BookMarked, show: can.campusAdmin },
+        { to: "/classes", ne: "कक्षा र सेक्सन", en: "Classes & sections", icon: BookMarked, show: can.campusAdmin || can.deptHead },
         { to: "/subjects", ne: "विषय", en: "Subjects", icon: BookMarked, show: can.campusAdmin },
-        { to: "/members", ne: "सदस्य", en: "Members", icon: Users, show: can.campusAdmin },
+        { to: "/members", ne: "सदस्य र अनुमति", en: "Members & permissions", icon: Users, show: can.campusAdmin },
         { to: "/years", ne: "शैक्षिक वर्ष", en: "Academic years", icon: CalendarDays, show: can.campusAdmin },
         { to: "/setup/annual-calendar", ne: "वार्षिक भित्तेपात्रो सेटिङ", en: "Annual calendar settings", icon: CalendarRange, show: can.campusAdmin },
+        { to: "/audit", ne: "गतिविधि अभिलेख", en: "Audit logs", icon: ShieldCheck, show: canApprove },
       ],
     },
-    {
-      key: "department", ne: "विभाग व्यवस्थापन", en: "Department management", icon: Layers, show: can.campusAdmin || can.deptHead || can.teacher,
-      children: [
-        { to: "/department/academic-calendar", ne: "शैक्षिक कार्यतालिका", en: "Academic calendar", icon: CalendarDays, show: true },
-        { to: "/department/routine", ne: "दैनिक कक्षा तालिका (रूटिन)", en: "Daily class routine", icon: CalendarRange, show: true },
-        { to: "/classes", ne: "विभागका कक्षा र सेक्सन", en: "Department classes & sections", icon: BookMarked, show: can.deptHead || can.campusAdmin },
-        { to: "/department/quality", ne: "प्रशासनिक तथा गुणस्तर (QAA)", en: "Admin & quality (QAA)", icon: ShieldCheck, show: true },
-        { to: "/department/sqc-comparison", ne: "SQC बनाम शिक्षक डायरी तुलना", en: "SQC vs teacher diary", icon: BarChart3, show: can.campusAdmin || can.deptHead || can.superAdmin },
-      ],
-    },
-    { key: "superadmins", ne: "सुपर एडमिन", en: "Super admins", icon: GraduationCap, show: can.superAdmin, to: "/superadmins" },
   ];
 
   const visible = menus.filter((m) => m.show && (m.to || (m.children ?? []).some((c) => c.show)));

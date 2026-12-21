@@ -198,7 +198,7 @@ export default function MobileBottomNav({ onOpenMenu }: Props) {
   const Slot4Icon = isStudentOnly ? Bell : BarChart3;
   const slot4Active = isStudentOnly
     ? currentPath === "/notices"
-    : currentPath.startsWith("/reports") || currentPath === "/audit";
+    : currentPath.startsWith("/reports") || currentPath === "/department/sqc-comparison";
 
   const navBtnCls = (active: boolean) =>
     `flex flex-1 flex-col items-center justify-center gap-0.5 py-1.5 text-[11px] font-medium transition-colors ${

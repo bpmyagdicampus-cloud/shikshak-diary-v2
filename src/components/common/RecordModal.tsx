@@ -60,8 +60,8 @@ export default function RecordModal({
     setMode("view");
   };
 
-  const btn = "rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50";
-  const primary = "rounded-md bg-brand px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50";
+  const btn = "btn-ghost btn-sm whitespace-nowrap";
+  const primary = "btn btn-sm whitespace-nowrap";
 
   const panel = (
     <section ref={panelRef} className="scroll-mt-32" aria-label={title}>
@@ -72,7 +72,7 @@ export default function RecordModal({
             {mode === "view" && (
               <>
                 {canEdit && editContent && <button className={btn} onClick={() => setMode("edit")}>{tx("सम्पादन", "Edit")}</button>}
-                {canDelete && onDelete && <button className={`${btn} text-red-600`} onClick={onDelete}>{tx("मेटाउनुहोस्", "Delete")}</button>}
+                {canDelete && onDelete && <button className="btn-danger btn-sm whitespace-nowrap" onClick={onDelete}>{tx("मेटाउनुहोस्", "Delete")}</button>}
                 {exportTable && (
                   <>
                     <button className={btn} onClick={() => printOrPdf(exportTable)}>{tx("प्रिन्ट / PDF", "Print / PDF")}</button>
@@ -91,7 +91,7 @@ export default function RecordModal({
         </div>
 
         {mode === "edit" && (
-          <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3">
+          <div className="form-actions px-5 py-3">
             <button className={btn} onClick={cancel} disabled={busy}>{tx("रद्द", "Cancel")}</button>
             <button className={primary} onClick={() => void save()} disabled={busy}>{tx("सेभ गर्नुहोस्", "Save")}</button>
           </div>

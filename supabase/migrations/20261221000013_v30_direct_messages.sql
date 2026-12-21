@@ -39,10 +39,7 @@ CREATE POLICY "dm_insert_own" ON public.direct_messages
           AND m.user_id = auth.uid()
           AND m.is_active = true
       )
-      OR EXISTS (
-        SELECT 1 FROM public.super_admins sa
-        WHERE sa.user_id = auth.uid()
-      )
+      OR public.is_super_admin()
     )
   );
 

@@ -20,7 +20,7 @@ import AnnualPlanProgressSheet from "../components/reports/AnnualPlanProgressShe
 
 /** प्रतिवेदन पृष्ठ (container). डाटा → useReports; प्रस्तुति → components/reports. */
 
-interface OrgInfo { name: string; name_en: string | null; address: string | null; head_name: string | null }
+interface OrgInfo { name: string; name_en: string | null; address: string | null; address_en: string | null; phone: string | null; email: string | null; website: string | null; logo_url: string | null; head_name: string | null }
 
 export default function Reports() {
   const { tx, pick } = useT();
@@ -34,7 +34,7 @@ export default function Reports() {
   // क्याम्पसको आधिकारिक विवरण (print header र चीफ हस्ताक्षर)
   useEffect(() => {
     if (!orgId) return;
-    supabase.from("organizations").select("name,name_en,address,head_name").eq("id", orgId).maybeSingle().then(({ data }) => setOrg((data as OrgInfo | null) ?? null));
+    supabase.from("organizations").select("name,name_en,address,address_en,phone,email,website,logo_url,head_name").eq("id", orgId).maybeSingle().then(({ data }) => setOrg((data as OrgInfo | null) ?? null));
   }, [orgId]);
 
   // चयनित विभागको प्रमुखको नाम (हस्ताक्षरका लागि)
@@ -58,9 +58,14 @@ export default function Reports() {
   const deptLabel = r.opts.depts.find((d) => d.id === r.filters.deptId)?.label ?? tx("सबै विभाग", "All departments");
   const campusName = org ? pick(org.name, org.name_en) : "";
 
+  const campusAddress = org ? pick(org.address ?? "", org.address_en) : "";
   const printMeta: PrintMeta = {
     campusName,
-    campusAddress: org?.address ?? "",
+    campusAddress,
+    campusPhone: org?.phone ?? undefined,
+    campusEmail: org?.email ?? undefined,
+    campusWebsite: org?.website ?? undefined,
+    campusLogo: org?.logo_url ?? undefined,
     yearName,
     periodLabel: monthLabel,
     deptLabel,
@@ -75,6 +80,16 @@ export default function Reports() {
   const exportTable = (): ExportTable => ({
     title: tx("शैक्षिक कार्यसम्पादन प्रतिवेदन", "Academic performance report"),
     campus: campusName,
+    campusAddress,
+    campusPhone: org?.phone ?? undefined,
+    campusEmail: org?.email ?? undefined,
+    campusWebsite: org?.website ?? undefined,
+    campusLogo: org?.logo_url ?? undefined,
+    signatures: [
+      { role: tx("तयार पार्ने", "Prepared by"), name: profile?.full_name || profile?.email || "" },
+      { role: tx("विभागीय प्रमुख", "Department head"), name: deptHeadName },
+      { role: tx("क्याम्पस प्रमुख", "Campus Chief"), name: org?.head_name ?? "" },
+    ],
     meta: [
       [tx("शैक्षिक वर्ष", "Academic year"), yearName],
       [tx("अवधि", "Period"), monthLabel],
@@ -94,10 +109,10 @@ export default function Reports() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2 print:hidden dark:border-slate-700">
-        <button type="button" className={reportTab === "monthly" ? "btn-primary text-xs" : "btn-ghost text-xs"} onClick={() => setReportTab("monthly")}>{tx("शिक्षक मासिक प्रतिवेदन", "Teacher monthly report")}</button>
-        <button type="button" className={reportTab === "annual" ? "btn-primary text-xs" : "btn-ghost text-xs"} onClick={() => setReportTab("annual")}>{tx("वार्षिक योजना बनाम वास्तविक प्रगति", "Annual plan vs actual")}</button>
-        <button type="button" className={reportTab === "overview" ? "btn-primary text-xs" : "btn-ghost text-xs"} onClick={() => setReportTab("overview")}>{tx("विभागीय सारांश र Inbox", "Department overview & inbox")}</button>
+      <div className="tab-bar border-b border-slate-200 pb-2 print:hidden dark:border-slate-700">
+        <button type="button" className={reportTab === "monthly" ? "btn btn-sm whitespace-nowrap" : "btn-ghost btn-sm whitespace-nowrap"} onClick={() => setReportTab("monthly")}>{tx("शिक्षक मासिक प्रतिवेदन", "Teacher monthly report")}</button>
+        <button type="button" className={reportTab === "annual" ? "btn btn-sm whitespace-nowrap" : "btn-ghost btn-sm whitespace-nowrap"} onClick={() => setReportTab("annual")}>{tx("वार्षिक योजना बनाम वास्तविक प्रगति", "Annual plan vs actual")}</button>
+        <button type="button" className={reportTab === "overview" ? "btn btn-sm whitespace-nowrap" : "btn-ghost btn-sm whitespace-nowrap"} onClick={() => setReportTab("overview")}>{tx("विभागीय सारांश र Inbox", "Department overview & inbox")}</button>
       </div>
       {reportTab === "monthly" ? <TeacherMonthlySheet /> : reportTab === "annual" ? <AnnualPlanProgressSheet /> : (<>
       <div data-print-hide className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between print:hidden">
