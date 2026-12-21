@@ -1,4 +1,4 @@
-import { CalendarDays, School, Clock, BookOpenCheck, Phone, Mail, Globe, Sun, Sunset, Moon, Sparkles, Cloud, CloudRain, CloudLightning, CloudFog, MapPin, User } from "lucide-react";
+import { CalendarDays, School, Clock, BookOpenCheck, Phone, Mail, Globe, Sun, Sunset, Moon, Sparkles, Cloud, CloudRain, CloudLightning, CloudFog, MapPin } from "lucide-react";
 import { useT } from "../../lib/i18n";
 import { displayDate, toNepaliDigits } from "../../lib/dates";
 import { useAuthStore } from "../../lib/store";
@@ -77,43 +77,34 @@ export function CampusCard({
   const name = info ? pick(info.name, info.nameEn) : "";
   const address = info ? pick(info.address, info.addressEn) : "";
   const sky = getSkyTheme(hour);
+  const firstName = (userName ?? "").trim().split(/\s+/)[0] || "";
+  const firstNameSize = firstName.length > 14 ? "text-base" : firstName.length > 9 ? "text-lg" : "text-xl";
 
   return (
     <section className="home-box overflow-hidden bg-white dark:bg-slate-900">
       <div className={`h-1.5 bg-gradient-to-r ${sky.topBar}`} />
-      <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:gap-5 sm:p-6">
-        <div className="flex min-w-0 flex-1 items-center gap-4">
-          <div className="flex shrink-0 flex-col items-center gap-1.5">
-            {info?.logoUrl ? (
-              <img src={info.logoUrl} alt="" className="h-20 w-20 shrink-0 rounded-xl border border-indigo-200/70 bg-white object-contain p-1 dark:border-indigo-500/30" />
-            ) : (
-              <span className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-300">
-                <School className="h-9 w-9" aria-hidden="true" />
-              </span>
-            )}
-            {userName && (
-              <span
-                title={userName}
-                className="inline-flex max-w-[7.5rem] items-center gap-1 rounded-full border border-indigo-200/80 bg-indigo-50/90 px-2.5 py-0.5 text-[11px] font-semibold tracking-tight text-indigo-700 shadow-2xs dark:border-indigo-500/40 dark:bg-indigo-950/70 dark:text-indigo-200"
-              >
-                <User className="h-3 w-3 shrink-0 text-indigo-500 dark:text-indigo-400" aria-hidden="true" />
-                <span className="truncate">{userName}</span>
-              </span>
-            )}
-          </div>
-          <div className="min-w-0">
-            <h1 className="truncate text-xl font-bold leading-tight sm:text-2xl">{name || tx("क्याम्पस", "Campus")}</h1>
-            {address && <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{address}</p>}
-            <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-              {info?.phone && <span className="inline-flex items-center gap-1.5"><Phone className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" aria-hidden="true" /><span className="num">{info.phone}</span></span>}
-              {info?.email && <span className="inline-flex items-center gap-1.5"><Mail className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" aria-hidden="true" /><span className="break-all">{info.email}</span></span>}
-              {info?.website && <span className="inline-flex items-center gap-1.5"><Globe className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" aria-hidden="true" /><span className="break-all">{info.website}</span></span>}
+      <div className="flex flex-col gap-3.5 p-3.5 sm:flex-row sm:items-center sm:gap-5 sm:p-5">
+        <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center sm:gap-4">
+          {info?.logoUrl ? (
+            <img src={info.logoUrl} alt="" className="h-12 w-12 shrink-0 rounded-xl border border-indigo-200/70 bg-white object-contain p-1 sm:h-16 sm:w-16 dark:border-indigo-500/30" />
+          ) : (
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 sm:h-16 sm:w-16 dark:bg-indigo-950 dark:text-indigo-300">
+              <School className="h-6 w-6 sm:h-8 sm:w-8" aria-hidden="true" />
+            </span>
+          )}
+          <div className="min-w-0 flex-1">
+            <h1 className="text-base font-bold leading-snug text-slate-900 sm:text-xl dark:text-slate-100">{name || tx("क्याम्पस", "Campus")}</h1>
+            {address && <p className="mt-0.5 text-xs text-slate-600 sm:text-sm dark:text-slate-300">{address}</p>}
+            <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11.5px] text-slate-600 sm:text-xs dark:text-slate-300">
+              {info?.phone && <span className="inline-flex items-center gap-1"><Phone className="h-3 w-3 shrink-0 text-indigo-600 dark:text-indigo-400" aria-hidden="true" /><span className="num">{info.phone}</span></span>}
+              {info?.email && <span className="inline-flex items-center gap-1"><Mail className="h-3 w-3 shrink-0 text-indigo-600 dark:text-indigo-400" aria-hidden="true" /><span className="break-words">{info.email}</span></span>}
+              {info?.website && <span className="inline-flex items-center gap-1"><Globe className="h-3 w-3 shrink-0 text-indigo-600 dark:text-indigo-400" aria-hidden="true" /><span className="break-words">{info.website}</span></span>}
             </div>
           </div>
         </div>
 
-        {/* Time-of-day animated sky greeting & date box */}
-        <div className={`relative w-full overflow-hidden rounded-xl ${sky.bg} px-5 py-4 text-white shadow-lg ring-1 ring-white/25 sm:w-auto sm:min-w-[15rem]`}>
+        {/* Time-of-day animated sky greeting & date box (शुभ प्रभात सँगै प्रयोगकर्ताको पहिलो नाम) */}
+        <div className={`relative w-full overflow-hidden rounded-xl ${sky.bg} px-4 py-3.5 text-white shadow-lg ring-1 ring-white/25 sm:w-auto sm:min-w-[16rem] sm:px-5 sm:py-4`}>
           {/* Decorative sky sparkles / stars */}
           <span aria-hidden="true" className="sky-twinkle pointer-events-none absolute right-3 top-2.5 h-1.5 w-1.5 rounded-full bg-white/90 shadow-[0_0_8px_#fff]" />
           <span aria-hidden="true" className="sky-twinkle-slow pointer-events-none absolute right-10 top-6 h-1 w-1 rounded-full bg-white/80 shadow-[0_0_6px_#fff]" />
@@ -126,17 +117,24 @@ export function CampusCard({
           )}
           <span aria-hidden="true" className="pointer-events-none absolute -right-6 -top-6 h-20 w-20 rounded-full bg-white/15 blur-xl" />
 
-          <div className="relative z-10 flex items-center justify-between gap-2">
-            <p className={`flex items-center gap-1.5 text-sm font-medium ${sky.labelClass}`}>
-              <span className={`sky-dot-blink inline-block h-2 w-2 rounded-full ${sky.dot}`} aria-hidden="true" />
-              <span className="sky-glow-text">{greeting}</span>
-            </p>
-            {sky.key === "morning" && <Sun className="h-4 w-4 text-amber-200 sky-glow-text" aria-hidden="true" />}
-            {sky.key === "afternoon" && <Sun className="h-4 w-4 text-yellow-200 sky-glow-text" aria-hidden="true" />}
-            {sky.key === "evening" && <Sunset className="h-4 w-4 text-amber-200 sky-glow-text" aria-hidden="true" />}
-            {sky.key === "night" && <Moon className="h-4 w-4 text-indigo-200 sky-glow-text" aria-hidden="true" />}
+          <div className="relative z-10 flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className={`flex items-center gap-1.5 text-xs font-medium ${sky.labelClass}`}>
+                <span className={`sky-dot-blink inline-block h-2 w-2 shrink-0 rounded-full ${sky.dot}`} aria-hidden="true" />
+                <span className="sky-glow-text">{greeting}{firstName ? "," : ""}</span>
+              </p>
+              {firstName && (
+                <p title={userName} className={`sky-glow-text mt-0.5 break-words font-extrabold leading-tight tracking-tight text-white ${firstNameSize}`}>
+                  {firstName}
+                </p>
+              )}
+            </div>
+            {sky.key === "morning" && <Sun className="mt-0.5 h-4 w-4 shrink-0 text-amber-200 sky-glow-text" aria-hidden="true" />}
+            {sky.key === "afternoon" && <Sun className="mt-0.5 h-4 w-4 shrink-0 text-yellow-200 sky-glow-text" aria-hidden="true" />}
+            {sky.key === "evening" && <Sunset className="mt-0.5 h-4 w-4 shrink-0 text-amber-200 sky-glow-text" aria-hidden="true" />}
+            {sky.key === "night" && <Moon className="mt-0.5 h-4 w-4 shrink-0 text-indigo-200 sky-glow-text" aria-hidden="true" />}
           </div>
-          <p className="sky-glow-text relative z-10 mt-1 text-xl font-bold tracking-wide num">{bsShown}</p>
+          <p className="sky-glow-text relative z-10 mt-1.5 text-lg font-bold tracking-wide num sm:text-xl">{bsShown}</p>
           {dateAd && (
             <p className="relative z-10 mt-0.5 flex items-center gap-1 text-[11px] text-white/80 num">
               <Sparkles className="h-3 w-3 opacity-80" aria-hidden="true" />

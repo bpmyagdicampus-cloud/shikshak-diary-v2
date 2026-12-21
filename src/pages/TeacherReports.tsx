@@ -362,16 +362,16 @@ export default function TeacherReports() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => void loadAll()} className="btn-ghost inline-flex items-center gap-1.5 text-xs">
+        <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <button type="button" onClick={() => void loadAll()} className="btn-ghost min-h-[34px] h-8 shrink-0 whitespace-nowrap px-2.5 text-xs">
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             {tx("ताजा पार्नुहोस्", "Refresh")}
           </button>
-          <button type="button" onClick={() => downloadExcel(buildExport(), `teacher-${subTab}-report`)} className="btn-ghost inline-flex items-center gap-1.5 text-xs">
+          <button type="button" onClick={() => downloadExcel(buildExport(), `teacher-${subTab}-report`)} className="btn-ghost min-h-[34px] h-8 shrink-0 whitespace-nowrap px-2.5 text-xs">
             <FileSpreadsheet className="h-4 w-4 text-emerald-600" aria-hidden="true" />
             Excel
           </button>
-          <button type="button" onClick={() => printOrPdf(buildExport())} className="btn inline-flex items-center gap-1.5 text-xs">
+          <button type="button" onClick={() => printOrPdf(buildExport())} className="btn min-h-[34px] h-8 shrink-0 whitespace-nowrap px-3 text-xs">
             <Printer className="h-4 w-4" aria-hidden="true" />
             {tx("प्रिन्ट / PDF", "Print / PDF")}
           </button>

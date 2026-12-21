@@ -17,6 +17,7 @@ import {
   School,
   ClipboardCheck,
   Layers,
+  Building2,
 } from "lucide-react";
 import { useAuth } from "../../lib/auth";
 import { useT } from "../../lib/i18n";
@@ -154,13 +155,50 @@ export default function MobileBottomNav({ onOpenMenu }: Props) {
     },
   ].filter((t) => t.show);
 
-  const slot2To = isStudentOnly ? "/sqc" : "/diary";
-  const slot2Label = isStudentOnly ? "SQC" : tx("डायरी", "Diary");
-  const Slot2Icon = isStudentOnly ? CheckSquare : NotebookPen;
+  // भूमिकाअनुसार तलका मेनु बटन (डायरी हटाइयो किनकि सर्ने बटन बाहिरै छ):
+  // - सुपर एडमिन: क्याम्पस | प्रतिवेदन
+  // - एडमिन / विभागीय प्रमुख: विभाग | प्रतिवेदन
+  // - शिक्षक: योजना | प्रतिवेदन
+  // - विद्यार्थी: SQC | सूचना
+  const slot2To = can.superAdmin
+    ? "/orgs"
+    : isStaff
+      ? "/department/routine"
+      : isStudentOnly
+        ? "/sqc"
+        : "/plans?tab=units";
+  const slot2Label = can.superAdmin
+    ? tx("क्याम्पस", "Campuses")
+    : isStaff
+      ? tx("विभाग", "Department")
+      : isStudentOnly
+        ? "SQC"
+        : tx("योजना", "Plans");
+  const Slot2Icon = can.superAdmin
+    ? Building2
+    : isStaff
+      ? Layers
+      : isStudentOnly
+        ? CheckSquare
+        : CalendarRange;
+  const slot2Active = can.superAdmin
+    ? currentPath === "/orgs"
+    : isStaff
+      ? currentPath.startsWith("/department")
+      : isStudentOnly
+        ? currentPath === "/sqc"
+        : currentPath === "/plans";
 
-  const slot4To = isStudentOnly ? "/notices" : "/plans?tab=units";
-  const slot4Label = isStudentOnly ? tx("सूचना", "Notices") : tx("योजना", "Plans");
-  const Slot4Icon = isStudentOnly ? Bell : CalendarRange;
+  const slot4To = can.superAdmin
+    ? "/reports"
+    : isStudentOnly
+      ? "/notices"
+      : "/reports/teachers";
+  const slot4Label = isStudentOnly ? tx("सूचना", "Notices") : tx("प्रतिवेदन", "Reports");
+  const Slot4Icon = isStudentOnly ? Bell : BarChart3;
+  const slot4Active = isStudentOnly
+    ? currentPath === "/notices"
+    : currentPath.startsWith("/reports") || currentPath === "/audit";
 
   const navBtnCls = (active: boolean) =>
     `flex flex-1 flex-col items-center justify-center gap-0.5 py-1.5 text-[11px] font-medium transition-colors ${
@@ -239,7 +277,7 @@ export default function MobileBottomNav({ onOpenMenu }: Props) {
             <span>{tx("होम", "Home")}</span>
           </button>
 
-          <button type="button" onClick={() => navigate(slot2To)} className={navBtnCls(currentPath === slot2To)}>
+          <button type="button" onClick={() => navigate(slot2To)} className={navBtnCls(slot2Active)}>
             <Slot2Icon className="h-5 w-5" aria-hidden="true" />
             <span>{slot2Label}</span>
           </button>
@@ -262,7 +300,7 @@ export default function MobileBottomNav({ onOpenMenu }: Props) {
           <button
             type="button"
             onClick={() => navigate(slot4To)}
-            className={navBtnCls(isStudentOnly ? currentPath === "/notices" : currentPath === "/plans")}
+            className={navBtnCls(slot4Active)}
           >
             <Slot4Icon className="h-5 w-5" aria-hidden="true" />
             <span>{slot4Label}</span>

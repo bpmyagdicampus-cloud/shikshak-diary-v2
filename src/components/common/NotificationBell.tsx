@@ -40,7 +40,7 @@ export default function NotificationBell() {
   });
   const btnRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState({ top: 56, right: 12 });
+  const [pos, setPos] = useState<{ top: number; right: number; left?: number }>({ top: 56, right: 12 });
 
   const load = useCallback(async () => {
     if (!orgId || !userId) return;
@@ -70,7 +70,14 @@ export default function NotificationBell() {
     const el = btnRef.current;
     if (el) {
       const r = el.getBoundingClientRect();
-      setPos({ top: r.bottom + 8, right: Math.max(8, window.innerWidth - r.right) });
+      if (window.innerWidth < 640) {
+        setPos({ top: r.bottom + 8, left: 12, right: 12 });
+      } else {
+        const panelW = 352;
+        const rawRight = Math.max(12, window.innerWidth - r.right);
+        const safeRight = Math.min(rawRight, Math.max(12, window.innerWidth - panelW - 12));
+        setPos({ top: r.bottom + 8, right: safeRight });
+      }
     }
     const onOutside = (e: MouseEvent) => {
       const t = e.target as Node;
@@ -123,8 +130,8 @@ export default function NotificationBell() {
           ref={panelRef}
           role="dialog"
           aria-label={tx("सूचनाहरू", "Notifications")}
-          style={{ position: "fixed", top: pos.top, right: pos.right, zIndex: 9999 }}
-          className="w-[min(22rem,calc(100vw-1rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+          style={{ position: "fixed", top: pos.top, right: pos.right, ...(pos.left !== undefined ? { left: pos.left } : {}), zIndex: 9999 }}
+          className="sm:w-[22rem] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900"
         >
           <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-700">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">

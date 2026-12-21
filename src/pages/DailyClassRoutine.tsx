@@ -350,17 +350,17 @@ export default function DailyClassRoutine() {
             </button>
           )}
           {activeRoutine && mode === "view" && (
-            <>
-              <button type="button" className="btn-ghost text-xs" onClick={() => downloadCsv(exportTable(), "daily-class-routine")}>
+            <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar">
+              <button type="button" className="btn-ghost min-h-[34px] h-8 shrink-0 whitespace-nowrap px-2.5 text-xs" onClick={() => downloadCsv(exportTable(), "daily-class-routine")}>
                 <Download className="h-3.5 w-3.5" aria-hidden="true" /> CSV
               </button>
-              <button type="button" className="btn-ghost text-xs" onClick={() => downloadExcel(exportTable(), "daily-class-routine")}>
+              <button type="button" className="btn-ghost min-h-[34px] h-8 shrink-0 whitespace-nowrap px-2.5 text-xs" onClick={() => downloadExcel(exportTable(), "daily-class-routine")}>
                 <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" /> Excel
               </button>
-              <button type="button" className="btn text-xs" onClick={() => window.print()}>
-                <Printer className="h-3.5 w-3.5" aria-hidden="true" /> {tx("प्रिन्ट / PDF (Landscape)", "Print / PDF (Landscape)")}
+              <button type="button" className="btn min-h-[34px] h-8 shrink-0 whitespace-nowrap px-3 text-xs" onClick={() => window.print()}>
+                <Printer className="h-3.5 w-3.5" aria-hidden="true" /> {tx("प्रिन्ट / PDF", "Print / PDF")}
               </button>
-            </>
+            </div>
           )}
         </div>
       </div>

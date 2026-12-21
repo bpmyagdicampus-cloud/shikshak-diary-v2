@@ -3,7 +3,7 @@ import { NavLink, useLocation, useNavigate, useOutlet } from "react-router-dom";
 import {
   Home, NotebookPen, CalendarRange, Users, GraduationCap, ClipboardList, BarChart3, ShieldCheck,
   Settings, Building2, School, BookMarked, CalendarDays, Layers, Menu, X, Search,
-  ChevronDown, Sun, Moon, Bell, FileText, StickyNote, Eye, CheckSquare, Activity, LogOut,
+  ChevronDown, Sun, Moon, Bell, FileText, StickyNote, Eye, CheckSquare, Activity, LogOut, User, KeyRound,
 } from "lucide-react";
 import { useAuth } from "../lib/auth";
 import { useT } from "../lib/i18n";
@@ -245,7 +245,7 @@ export default function Shell() {
               <Settings className="h-4.5 w-4.5 sm:h-5 sm:w-5" aria-hidden="true" />
             </button>
             {settingsOpen && (
-              <div className="absolute right-0 top-12 z-50 w-72 space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+              <div className="fixed left-3 right-3 top-16 z-50 space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl sm:absolute sm:left-auto sm:right-0 sm:top-12 sm:w-72 dark:border-slate-700 dark:bg-slate-900">
                 <Field label={tx("थिम", "Theme")}>
                   <Seg value={theme} onChange={(v) => setTheme(v as Theme)} options={[{ v: "light", l: tx("उज्यालो", "Light"), icon: Sun }, { v: "dark", l: tx("गाढा", "Dark"), icon: Moon }]} />
                 </Field>
@@ -344,9 +344,66 @@ export default function Shell() {
               )}
             </div>
 
-            {/* मेनु सूची */}
+            {/* मेनु सूची: प्रोफाइल, पासवर्ड परिवर्तन, क्याम्पस प्रोफाइल, विद्यार्थी, सेटअप र अन्य मेनु */}
             <nav className="flex-1 space-y-0.5 overflow-y-auto px-2.5 py-3">
-              {visible.map((m) =>
+              <div className="mb-2 space-y-0.5 border-b border-slate-100 pb-2 dark:border-slate-800">
+                <NavLink
+                  to="/account"
+                  onClick={() => setDrawerOpen(false)}
+                  className={() =>
+                    `flex items-center gap-3 rounded-xl px-3 py-2 text-[13.5px] font-medium transition-colors ${
+                      location.pathname === "/account" && !location.hash
+                        ? "bg-indigo-50 font-semibold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-200"
+                        : "text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                    }`
+                  }
+                >
+                  <User className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+                  <span>{tx("आफ्नो प्रोफाइल", "My Profile")}</span>
+                </NavLink>
+                <NavLink
+                  to="/account#password"
+                  onClick={() => setDrawerOpen(false)}
+                  className="flex items-center gap-3 rounded-xl px-3 py-2 text-[13.5px] font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  <KeyRound className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+                  <span>{tx("पासवर्ड परिवर्तन", "Change Password")}</span>
+                </NavLink>
+                {(can.campusAdmin || can.deptHead || can.teacher) && (
+                  <NavLink
+                    to="/campus"
+                    onClick={() => setDrawerOpen(false)}
+                    className={() =>
+                      `flex items-center gap-3 rounded-xl px-3 py-2 text-[13.5px] font-medium transition-colors ${
+                        location.pathname === "/campus"
+                          ? "bg-indigo-50 font-semibold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-200"
+                          : "text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                      }`
+                    }
+                  >
+                    <School className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+                    <span>{tx("क्याम्पस प्रोफाइल", "Campus Profile")}</span>
+                  </NavLink>
+                )}
+                {(can.campusAdmin || can.deptHead) && (
+                  <NavLink
+                    to="/students"
+                    onClick={() => setDrawerOpen(false)}
+                    className={() =>
+                      `flex items-center gap-3 rounded-xl px-3 py-2 text-[13.5px] font-medium transition-colors ${
+                        location.pathname === "/students"
+                          ? "bg-indigo-50 font-semibold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-200"
+                          : "text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                      }`
+                    }
+                  >
+                    <Users className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+                    <span>{tx("विद्यार्थी", "Students")}</span>
+                  </NavLink>
+                )}
+              </div>
+
+              {visible.filter((m) => m.key !== "students").map((m) =>
                 m.to ? (
                   <NavLink
                     key={m.key}

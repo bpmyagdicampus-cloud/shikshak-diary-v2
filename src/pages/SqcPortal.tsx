@@ -243,20 +243,36 @@ export default function SqcPortal() {
         </div>
       </div>
 
-      {/* 4 Main Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2 dark:border-slate-700 print:hidden">
-        <button type="button" onClick={() => setTab("new")} className={tab === "new" ? "btn" : "btn-ghost"}>
-          <ClipboardCheck className="h-4 w-4" aria-hidden="true" /> {tx("नयाँ रेकर्ड", "New record")}
+      {/* 4 Main Tabs — मोबाइल र डेस्कटप दुवैमा चिटिक्क एकै लाइनमा */}
+      <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto border-b border-slate-200 pb-2 no-scrollbar dark:border-slate-700 print:hidden">
+        <button
+          type="button"
+          onClick={() => setTab("new")}
+          className={`${tab === "new" ? "btn" : "btn-ghost"} min-h-[34px] h-8 shrink-0 whitespace-nowrap px-2.5 text-[11.5px] sm:h-9 sm:px-3.5 sm:text-xs`}
+        >
+          <ClipboardCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {tx("नयाँ", "New")}
         </button>
-        <button type="button" onClick={() => setTab("reports")} className={tab === "reports" ? "btn" : "btn-ghost"}>
-          <FileSpreadsheet className="h-4 w-4" aria-hidden="true" /> {tx("रिपोर्टहरू", "Reports")}
+        <button
+          type="button"
+          onClick={() => setTab("reports")}
+          className={`${tab === "reports" ? "btn" : "btn-ghost"} min-h-[34px] h-8 shrink-0 whitespace-nowrap px-2.5 text-[11.5px] sm:h-9 sm:px-3.5 sm:text-xs`}
+        >
+          <FileSpreadsheet className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {tx("रिपोर्ट", "Reports")}
         </button>
-        <button type="button" onClick={() => setTab("summary")} className={tab === "summary" ? "btn" : "btn-ghost"}>
-          <BarChart3 className="h-4 w-4" aria-hidden="true" /> {tx("सारांश", "Summary")}
+        <button
+          type="button"
+          onClick={() => setTab("summary")}
+          className={`${tab === "summary" ? "btn" : "btn-ghost"} min-h-[34px] h-8 shrink-0 whitespace-nowrap px-2.5 text-[11.5px] sm:h-9 sm:px-3.5 sm:text-xs`}
+        >
+          <BarChart3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {tx("सारांश", "Summary")}
         </button>
         {canManage && (
-          <button type="button" onClick={() => setTab("setup")} className={tab === "setup" ? "btn" : "btn-ghost"}>
-            <Settings2 className="h-4 w-4" aria-hidden="true" /> {tx("सेटअप", "Setup")}
+          <button
+            type="button"
+            onClick={() => setTab("setup")}
+            className={`${tab === "setup" ? "btn" : "btn-ghost"} min-h-[34px] h-8 shrink-0 whitespace-nowrap px-2.5 text-[11.5px] sm:h-9 sm:px-3.5 sm:text-xs`}
+          >
+            <Settings2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {tx("सेटअप", "Setup")}
           </button>
         )}
       </div>
