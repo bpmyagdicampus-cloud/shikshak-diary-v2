@@ -78,6 +78,7 @@ export default function Shell() {
         { to: "/department/routine", ne: "दैनिक कक्षा तालिका (रूटिन)", en: "Daily class routine", icon: CalendarRange, show: true },
       ],
     },
+    { key: "resources", ne: "पाठ्यसामग्री", en: "Resources", icon: BookMarked, show: true, to: "/resources" },
     {
       key: "students", ne: "विद्यार्थी र SQC", en: "Students & SQC", icon: Users, show: can.student || can.teacher || can.deptHead || can.campusAdmin || can.superAdmin,
       children: [
@@ -89,6 +90,7 @@ export default function Shell() {
     {
       key: "growth", ne: "शिक्षक विकास", en: "Teacher growth", icon: Activity, show: can.teacher || can.deptHead || can.campusAdmin,
       children: [
+        { to: "/growth/portfolio", ne: "प्राज्ञिक विकास (CPD) र मूल्याङ्कन", en: "CPD & teacher evaluation", icon: GraduationCap, show: true },
         { to: "/records?tab=research", ne: "अनुसन्धान र क्रियाकलाप", en: "Research & activities", icon: Activity, show: true },
         { to: "/records?tab=peer", ne: "सहकर्मी अवलोकन", en: "Peer observation", icon: Eye, show: true },
         { to: "/records?tab=notes", ne: "नोट र रिमाइन्डर", en: "Notes & reminders", icon: StickyNote, show: true },

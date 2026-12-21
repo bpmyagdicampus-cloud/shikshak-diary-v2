@@ -138,19 +138,24 @@ export default function TodayClassCard() {
 
       // Try selecting online_link; gracefully fallback if v33 SQL is not yet applied
       const baseCols = "id,routine_id,row_id,slot_id,class_subject_id,subject_name,code_no,room_no,teacher_name,teacher_user_id";
-      let eRes = await supabase
+      const firstRes = await supabase
         .from("daily_routine_entries")
         .select(`${baseCols},online_link`)
         .in("routine_id", rIds);
 
-      if (eRes.error) {
-        eRes = await supabase
+      let rawEntries: unknown = firstRes.data;
+      let hasErr = Boolean(firstRes.error);
+
+      if (hasErr) {
+        const fbRes = await supabase
           .from("daily_routine_entries")
           .select(baseCols)
           .in("routine_id", rIds);
+        rawEntries = fbRes.data;
+        hasErr = Boolean(fbRes.error);
       }
 
-      if (eRes.error || !eRes.data?.length) {
+      if (hasErr || !Array.isArray(rawEntries) || rawEntries.length === 0) {
         if (alive) {
           setItems([]);
           setLoading(false);
@@ -172,7 +177,7 @@ export default function TodayClassCard() {
         online_link?: string | null;
       };
 
-      let entries = asRows<EntryRow>(eRes.data).filter((e) => e.subject_name.trim().length > 0);
+      let entries = asRows<EntryRow>(rawEntries).filter((e) => e.subject_name.trim().length > 0);
 
       // Filter relevant classes for teacher vs student
       const myName = (profile?.full_name ?? "").trim().toLowerCase();

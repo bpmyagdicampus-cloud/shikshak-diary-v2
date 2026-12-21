@@ -18,6 +18,8 @@ import {
   ClipboardCheck,
   Layers,
   Building2,
+  BookOpen,
+  Award,
 } from "lucide-react";
 import { useAuth } from "../../lib/auth";
 import { useT } from "../../lib/i18n";
@@ -80,6 +82,22 @@ export default function MobileBottomNav({ onOpenMenu }: Props) {
       icon: Layers,
       tint: "bg-purple-50 text-purple-600 dark:bg-purple-950/70 dark:text-purple-300",
       show: can.teacher || isStaff,
+    },
+    {
+      to: "/resources",
+      ne: "पाठ्यसामग्री हब",
+      en: "Resources Hub",
+      icon: BookOpen,
+      tint: "bg-sky-50 text-sky-600 dark:bg-sky-950/70 dark:text-sky-300",
+      show: true,
+    },
+    {
+      to: "/growth/portfolio",
+      ne: "प्राज्ञिक विकास",
+      en: "Teacher CPD",
+      icon: Award,
+      tint: "bg-amber-50 text-amber-600 dark:bg-amber-950/70 dark:text-amber-300",
+      show: can.teacher || isStaff || can.superAdmin,
     },
     {
       to: "/sqc",
