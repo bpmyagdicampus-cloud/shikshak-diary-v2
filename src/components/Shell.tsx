@@ -17,7 +17,7 @@ import NotificationBell from "./common/NotificationBell";
 import { FormSlotContext } from "../lib/formSlot";
 import FloatingDiaryButton from "./common/FloatingDiaryButton";
 import MobileBottomNav from "./mobile/MobileBottomNav";
-import { clearAllDrafts } from "../hooks/usePersistedModal";
+import { clearAllDrafts } from "../hooks/useDraft";
 
 /**
  * v3 Shell:
