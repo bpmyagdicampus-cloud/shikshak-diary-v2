@@ -32,16 +32,17 @@ import { CampusCard } from "../components/dashboard/HomeWidgets";
 import TeacherHomeSection from "../components/dashboard/TeacherHomeSection";
 import HomeCalendarSection from "../components/dashboard/HomeCalendarSection";
 import StudentHomeSection from "../components/dashboard/StudentHomeSection";
+import TodayClassCard from "../components/dashboard/TodayClassCard";
 
-type WidgetId = "reminders" | "kpis" | "teacher_overview" | "calendar" | "diary_and_plans" | "student_overview";
+type WidgetId = "today_classes" | "reminders" | "kpis" | "teacher_overview" | "calendar" | "diary_and_plans" | "student_overview";
 
 interface SavedLayout {
   order: WidgetId[];
   hidden: WidgetId[];
 }
 
-const STAFF_DEFAULT: WidgetId[] = ["reminders", "kpis", "teacher_overview", "calendar", "diary_and_plans"];
-const STUDENT_DEFAULT: WidgetId[] = ["student_overview", "calendar"];
+const STAFF_DEFAULT: WidgetId[] = ["today_classes", "reminders", "kpis", "teacher_overview", "calendar", "diary_and_plans"];
+const STUDENT_DEFAULT: WidgetId[] = ["today_classes", "student_overview", "calendar"];
 
 function loadLayout(storageKey: string, defaults: WidgetId[]): SavedLayout {
   try {
@@ -142,6 +143,7 @@ export default function Dashboard() {
   };
 
   const widgetLabels: Record<WidgetId, string> = {
+    today_classes: tx("आजको कक्षा तालिका र अनलाइन लिंक", "Today's Classes & Online Links"),
     reminders: tx("रिमाइन्डर र सूचनाहरू", "Reminders & Alerts"),
     kpis: tx("मुख्य तथ्याङ्क (KPI)", "Key Metrics (KPI)"),
     teacher_overview: tx("कोर्ष प्रगति र आजका कक्षा", "Course Progress & Today's Classes"),
@@ -157,6 +159,8 @@ export default function Dashboard() {
 
   const renderWidget = (id: WidgetId): ReactNode => {
     switch (id) {
+      case "today_classes":
+        return <TodayClassCard />;
       case "reminders":
         return <PendingReminders items={reminders.items} loading={reminders.loading} />;
       case "kpis":

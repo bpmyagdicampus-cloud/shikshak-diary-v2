@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { usePersistedModal } from "../hooks/usePersistedModal";
 import { toast } from "sonner";
 import { Plus, AlertTriangle, RefreshCw } from "lucide-react";
@@ -50,6 +51,7 @@ export default function Diary() {
   const { tx, pick, lang } = useT();
   const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
   const diary = useDiary();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const currentYm = ymOf(todayIso());
   const [draft, setDraft] = useState<DiaryDraft>(emptyDraft);
@@ -87,6 +89,20 @@ export default function Diary() {
     window.addEventListener("sd:open-new-diary", onOpenNew);
     return () => window.removeEventListener("sd:open-new-diary", onOpenNew);
   }, []);
+
+  // आजको कक्षा कार्डबाट ?cs=...&new=1 आउँदा सिधै कक्षा-विषय भरिएको नयाँ डायरी खोल्ने
+  useEffect(() => {
+    const cs = searchParams.get("cs");
+    const wantNew = searchParams.get("new");
+    if (!cs && !wantNew) return;
+    setEditingId(null);
+    if (cs) setDraft((prev) => ({ ...emptyDraft(), ...prev, classSubjectId: cs }));
+    setFormOpen(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete("cs");
+    next.delete("new");
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const csById = useMemo(() => new Map(diary.classSubjects.map((c) => [c.id, c])), [diary.classSubjects]);
 

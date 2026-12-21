@@ -14,6 +14,7 @@ import { applyAppearance, readFont, readTheme, type FontSize, type Theme } from 
 import ProfileMenu from "./profile/ProfileMenu";
 import GlobalNoticePopup from "./common/NoticePopupModal";
 import NotificationBell from "./common/NotificationBell";
+import OfflineSyncBadge from "./common/OfflineSyncBadge";
 import { FormSlotContext } from "../lib/formSlot";
 import FloatingDiaryButton from "./common/FloatingDiaryButton";
 import MobileBottomNav from "./mobile/MobileBottomNav";
@@ -243,6 +244,7 @@ export default function Shell() {
             )}
           </label>
           <div className="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
+          <OfflineSyncBadge />
           <NotificationBell />
           <div className="relative">
             <button type="button" className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 sm:h-10 sm:w-10 dark:text-slate-300 dark:hover:bg-slate-800" aria-expanded={settingsOpen} aria-label={tx("सेटिङ", "Settings")} onClick={() => setSettingsOpen((v) => !v)}>
