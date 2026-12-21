@@ -216,14 +216,14 @@ export default function Dashboard() {
         userName={fullUserName}
         greeting={greeting}
         dateBs={displayDate(today, "bs")}
-        dateAd={displayDate(today, "ad")}
+        dateAd={today}
         hour={hour}
         weather={weather}
       />
 
       {/* Action bar: MY DASHBOARD + सानो Edit चिन्ह; छेउमा New note र New diary मात्र */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+      <div className="flex flex-nowrap items-center justify-between gap-1.5 overflow-x-auto no-scrollbar">
+        <div className="flex shrink-0 items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 sm:gap-1.5 sm:text-xs dark:text-slate-400">
           <LayoutGrid className="h-4 w-4 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
           <span>{tx("मेरो ड्यासबोर्ड", "MY DASHBOARD")}</span>
           <button

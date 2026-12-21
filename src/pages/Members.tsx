@@ -15,6 +15,9 @@ type Row = {
   role: string;
   department_id: string | null;
   is_active: boolean;
+  can_view?: boolean;
+  can_edit?: boolean;
+  can_delete?: boolean;
   full_name: string;
   email: string | null;
   phone: string | null;
@@ -66,6 +69,9 @@ export default function Members() {
   const [fRole, setFRole] = useState<string>("teacher");
   const [fDept, setFDept] = useState("");
   const [fActive, setFActive] = useState(true);
+  const [fCanView, setFCanView] = useState(true);
+  const [fCanEdit, setFCanEdit] = useState(true);
+  const [fCanDelete, setFCanDelete] = useState(false);
 
   useEffect(() => {
     if (ready && defaultOrgId) setOrgId(defaultOrgId);
@@ -74,14 +80,14 @@ export default function Members() {
   const load = async (id: string) => {
     const [d, m] = await Promise.all([
       supabase.from("departments").select("id,name,name_en").eq("org_id", id).order("name"),
-      supabase.from("memberships").select("id,user_id,role,department_id,is_active").eq("org_id", id).order("created_at"),
+      supabase.from("memberships").select("id,user_id,role,department_id,is_active,can_view,can_edit,can_delete").eq("org_id", id).order("created_at"),
     ]);
     setDepts((d.data ?? []) as Dept[]);
     if (m.error) {
       setRows([]);
       return setMsg(m.error.message);
     }
-    const mem = (m.data ?? []) as { id: string; user_id: string; role: string; department_id: string | null; is_active: boolean }[];
+    const mem = (m.data ?? []) as { id: string; user_id: string; role: string; department_id: string | null; is_active: boolean; can_view?: boolean; can_edit?: boolean; can_delete?: boolean }[];
     const ids = [...new Set(mem.map((x) => x.user_id))];
     const { data: profs, error: pErr } = ids.length
       ? await supabase.from("profiles").select("id,full_name,email,phone,address,designation,qualification,joined_on").in("id", ids)
@@ -121,6 +127,9 @@ export default function Members() {
     setFRole(r.role);
     setFDept(r.department_id ?? "");
     setFActive(r.is_active);
+    setFCanView(r.can_view !== false);
+    setFCanEdit(r.can_edit !== false);
+    setFCanDelete(!!r.can_delete);
   };
 
   const sel = rows.find((r) => r.id === selId) ?? null;
@@ -161,6 +170,10 @@ export default function Members() {
       async () => (await supabase.from("profiles").update({ address: fAddress.trim(), designation: fDesig.trim(), qualification: fQual.trim(), joined_on: fJoined || null }).eq("id", sel.user_id)).error?.message ?? null,
       async () => (fEmail !== (sel.email ?? "") ? (await manage({ action: "update_email", user_id: sel.user_id, email: fEmail })).error : null),
       async () => (await manage({ action: "set_membership", membership_id: sel.id, role: fRole, department_id: needsDept ? fDept : null, is_active: fActive })).error,
+      async () => {
+        const pRes = await supabase.from("memberships").update({ can_view: fCanView, can_edit: fCanEdit, can_delete: fCanDelete }).eq("id", sel.id);
+        return pRes.error && !/can_view|can_edit|can_delete/i.test(pRes.error.message) ? pRes.error.message : null;
+      },
     ];
     for (const step of steps) {
       const err = await step();
@@ -280,10 +293,29 @@ export default function Members() {
                     {depts.map((d) => <option key={d.id} value={d.id}>{pick(d.name, d.name_en)}</option>)}
                   </select>
                 </label>
-                <label className="flex items-center gap-2 text-sm sm:col-span-2">
-                  <input type="checkbox" checked={fActive} onChange={(e) => setFActive(e.target.checked)} />
-                  {tx("यो क्याम्पसमा सक्रिय (अनचेक = निष्क्रिय)", "Active in this campus (uncheck = deactivate)")}
-                </label>
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:col-span-2 dark:border-slate-700 dark:bg-slate-800/40">
+                  <p className="mb-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    {tx("पहुँच र अनुमति (Permissions)", "Access & Permissions")}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                    <label className="flex cursor-pointer items-center gap-2 text-xs font-medium">
+                      <input type="checkbox" checked={fActive} onChange={(e) => setFActive(e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-indigo-600" />
+                      {tx("सक्रिय", "Active")}
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-2 text-xs font-medium">
+                      <input type="checkbox" checked={fCanView} onChange={(e) => setFCanView(e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-indigo-600" />
+                      {tx("हेर्ने (View)", "View")}
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-2 text-xs font-medium">
+                      <input type="checkbox" checked={fCanEdit} onChange={(e) => setFCanEdit(e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-indigo-600" />
+                      {tx("सम्पादन (Edit)", "Edit")}
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-2 text-xs font-medium">
+                      <input type="checkbox" checked={fCanDelete} onChange={(e) => setFCanDelete(e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-rose-600" />
+                      {tx("मेटाउने (Delete)", "Delete")}
+                    </label>
+                  </div>
+                </div>
               </div>
 
               <div className="flex flex-col gap-3 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-between">

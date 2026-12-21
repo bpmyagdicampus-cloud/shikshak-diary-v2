@@ -45,3 +45,24 @@ export function formatDateByLang(iso: string, pref: "bs" | "ad", lang: "ne" | "e
   const s = displayDate(iso, pref);
   return pref === "bs" && lang === "ne" ? toNepaliDigits(s) : s;
 }
+
+const BS_MONTHS_EN = ["Baisakh", "Jestha", "Ashad", "Shrawan", "Bhadra", "Ashwin", "Kartik", "Mangsir", "Paush", "Magh", "Falgun", "Chaitra"];
+const BS_MONTHS_NE = ["\u092c\u0948\u0936\u093e\u0916", "\u091c\u0947\u0920", "\u0905\u0938\u093e\u0930", "\u0938\u093e\u0909\u0928", "\u092d\u0926\u094c", "\u0905\u0938\u094b\u091c", "\u0915\u093e\u0930\u094d\u0924\u093f\u0915", "\u092e\u0902\u0938\u093f\u0930", "\u092a\u094c\u0937", "\u092e\u093e\u0918", "\u092b\u093e\u0917\u0941\u0928", "\u091a\u0948\u0924"];
+const AD_MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** आकास बक्सका लागि BS मिति: "पौष ६, २०८३" वा "Paush 6, 2083" */
+export function formatSkyBsDate(iso: string, lang: "ne" | "en"): string {
+  if (!iso) return "";
+  const [y, m, d] = adIsoToBs(iso).split("-").map(Number);
+  if (lang === "ne") {
+    return `${BS_MONTHS_NE[m - 1] ?? ""} ${toNepaliDigits(d)}, ${toNepaliDigits(y)}`;
+  }
+  return `${BS_MONTHS_EN[m - 1] ?? ""} ${d}, ${y}`;
+}
+
+/** आकास बक्सका लागि AD मिति: "Dec.21, 2026" */
+export function formatSkyAdDate(iso: string): string {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${AD_MONTHS_SHORT[m - 1] ?? ""}.${d}, ${y}`;
+}

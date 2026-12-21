@@ -82,7 +82,7 @@ export default function MessagesModal(p: Props) {
       return (
         u.fullName.toLowerCase().includes(q) ||
         u.email.toLowerCase().includes(q) ||
-        u.role.toLowerCase().includes(q)
+        u.role.toLowerCase().includes(q) || (u.campusName ?? "").toLowerCase().includes(q)
       );
     });
     return [...list].sort((a, b) => {
@@ -271,7 +271,7 @@ export default function MessagesModal(p: Props) {
                         </div>
                         <div className="mt-0.5 flex items-center justify-between gap-1.5">
                           <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                            {last ? last.body : roleText(u.role)}
+                            {last ? last.body : [roleText(u.role), u.campusName].filter(Boolean).join(" · ")}
                           </p>
                           <div className="flex shrink-0 items-center gap-1">
                             {isOnline && (

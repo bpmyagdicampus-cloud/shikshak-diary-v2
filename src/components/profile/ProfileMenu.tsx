@@ -1,20 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { UserCog, LogOut, ChevronDown, X, MessageCircle } from "lucide-react";
+import { UserCog, KeyRound, LogOut, ChevronDown, X, MessageCircle } from "lucide-react";
 import { useAuth } from "../../lib/auth";
 import { useT } from "../../lib/i18n";
 import { clearAllDrafts } from "../../hooks/useDraft";
 import { useDirectMessages } from "../../hooks/useDirectMessages";
 import Account from "../../pages/Account";
+import ChangePasswordForm from "./ChangePasswordForm";
 import MessagesModal from "../messages/MessagesModal";
 
 /**
- * माथिको दायाँ कुनाको प्रोफाइल मेनु:
- * - नयाँ म्यासेज आउँदा प्रोफाइल आइकनमै हरियो संकेत ब्लिंक गर्छ
- * - प्रोफाइलमा क्लिक गर्दा म्यासेजहरू, प्रोफाइल सम्पादन र लग-आउट देखिन्छ
+ * माथिको दायाँ कुनाको प्रोफाइल मेनु (भिडियोको जस्तै सफा छुट्टाछुट्टै सबमेनु):
+ * - Messages (लाइभ हरियो ब्लिंकिङ संकेत सहित)
+ * - Edit Profile (छुट्टै मोडल)
+ * - Change Password (छुट्टै आकर्षक मोडल)
+ * - Log out
  */
 
-type Modal = "account" | "messages" | null;
+type Modal = "account" | "password" | "messages" | null;
 
 export default function ProfileMenu() {
   const { tx } = useT();
@@ -110,7 +113,7 @@ export default function ProfileMenu() {
           className="fixed left-3 right-3 top-16 z-50 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:absolute sm:left-auto sm:right-0 sm:top-14 sm:w-72 dark:border-slate-700 dark:bg-slate-900"
         >
           <div className="flex items-center gap-3 border-b border-slate-200 p-4 dark:border-slate-800">
-            <Avatar size="h-14 w-14" />
+            <Avatar size="h-12 w-12" />
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold">{name}</p>
               <p className="truncate text-xs text-indigo-600 dark:text-indigo-300">{role}</p>
@@ -138,18 +141,16 @@ export default function ProfileMenu() {
                 </span>
                 <span className="font-medium">{tx("म्यासेजहरू", "Messages")}</span>
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                {dm.unreadCount > 0 ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500 px-2 py-0.5 text-[10.5px] font-bold text-white">
-                    {dm.unreadCount}
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-                    {onlineOthers}
-                  </span>
-                )}
-              </span>
+              {dm.unreadCount > 0 ? (
+                <span className="inline-flex items-center rounded-full bg-emerald-500 px-2 py-0.5 text-[10.5px] font-bold text-white">
+                  {dm.unreadCount}
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                  {onlineOthers}
+                </span>
+              )}
             </button>
 
             <button
@@ -161,8 +162,21 @@ export default function ProfileMenu() {
                 setModal("account");
               }}
             >
-              <UserCog className="h-4 w-4 text-indigo-600" aria-hidden="true" />
-              {tx("प्रोफाइल सम्पादन (पासवर्ड सहित)", "Edit profile (incl. password)")}
+              <UserCog className="h-4 w-4 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+              {tx("प्रोफाइल सम्पादन", "Edit Profile")}
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              className={itemCls}
+              onClick={() => {
+                setOpen(false);
+                setModal("password");
+              }}
+            >
+              <KeyRound className="h-4 w-4 text-violet-600 dark:text-violet-400" aria-hidden="true" />
+              {tx("पासवर्ड परिवर्तन", "Change Password")}
             </button>
           </div>
 
@@ -177,42 +191,74 @@ export default function ProfileMenu() {
               }}
             >
               <LogOut className="h-4 w-4" aria-hidden="true" />
-              {tx("बाहिर निस्कनुहोस्", "Log out")}
+              {tx("बाहिर निस्कनुहोस्", "Log Out")}
             </button>
           </div>
         </div>
       )}
 
+      {/* छुट्टै Edit Profile मोडल */}
       {modal === "account" &&
         createPortal(
           <div
-            className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-900/50 p-3 sm:p-6"
+            className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-950/50 p-3 backdrop-blur-[1px] sm:p-6"
             role="dialog"
             aria-modal="true"
-            aria-label={tx("मेरो खाता", "My account")}
+            aria-label={tx("प्रोफाइल सम्पादन", "Edit Profile")}
             onMouseDown={(e) => {
               if (e.target === e.currentTarget) setModal(null);
             }}
           >
-            <div className="w-full max-w-3xl rounded-2xl bg-slate-50 shadow-2xl dark:bg-slate-950">
-              <div className="flex items-center justify-between gap-3 rounded-t-2xl bg-indigo-600 px-5 py-4 text-white">
+            <div className="w-full max-w-2xl rounded-2xl bg-slate-50 shadow-2xl dark:bg-slate-950">
+              <div className="flex items-center justify-between gap-3 rounded-t-2xl bg-gradient-to-r from-indigo-600 to-violet-600 px-5 py-3.5 text-white">
                 <div className="min-w-0">
-                  <p className="truncate text-base font-semibold">{tx("मेरो खाता", "My account")}</p>
+                  <p className="truncate text-base font-bold">{tx("मेरो प्रोफाइल", "My Profile")}</p>
                   <p className="truncate text-xs text-indigo-100">
-                    {tx("प्रोफाइल, फोटो, व्यक्तिगत विवरण र पासवर्ड", "Profile, photo, personal details and password")}
+                    {tx("फोटो, नाम र व्यक्तिगत विवरण अद्यावधिक गर्नुहोस्", "Update your photo, name and contact details")}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setModal(null)}
-                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg hover:bg-white/15"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg hover:bg-white/15"
                   aria-label={tx("बन्द गर्नुहोस्", "Close")}
                 >
                   <X className="h-5 w-5" aria-hidden="true" />
                 </button>
               </div>
-              <div className="p-4 sm:p-6">
-                <Account />
+              <div className="p-4 sm:p-5">
+                <Account startInEdit onClose={() => setModal(null)} />
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* छुट्टै Change Password मोडल */}
+      {modal === "password" &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-3 backdrop-blur-[1px] sm:p-6"
+            role="dialog"
+            aria-modal="true"
+            aria-label={tx("पासवर्ड परिवर्तन", "Change Password")}
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setModal(null);
+            }}
+          >
+            <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+              <div className="flex items-center justify-end px-3 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setModal(null)}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                  aria-label={tx("बन्द गर्नुहोस्", "Close")}
+                >
+                  <X className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="px-5 pb-6 pt-0">
+                <ChangePasswordForm onCancel={() => setModal(null)} />
               </div>
             </div>
           </div>,

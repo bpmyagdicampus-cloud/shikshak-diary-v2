@@ -1,6 +1,6 @@
 import { CalendarDays, School, Clock, BookOpenCheck, Phone, Mail, Globe, Sun, Sunset, Moon, Sparkles, Cloud, CloudRain, CloudLightning, CloudFog, MapPin } from "lucide-react";
 import { useT } from "../../lib/i18n";
-import { displayDate, toNepaliDigits } from "../../lib/dates";
+import { displayDate, toNepaliDigits, formatSkyBsDate, formatSkyAdDate } from "../../lib/dates";
 import { useAuthStore } from "../../lib/store";
 import type { CampusInfo, TodayClass, ClassProgressRow, UpcomingEvent } from "../../hooks/useHomeExtras";
 import type { LocalWeather } from "../../hooks/useHomeDashboardExtras";
@@ -72,13 +72,14 @@ export function CampusCard({
   weather?: LocalWeather | null;
 }) {
   const { tx, pick, lang } = useT();
-  const bsShown = lang === "ne" ? toNepaliDigits(dateBs) : dateBs;
+  const bsShown = /^\d{4}-\d{2}-\d{2}$/.test(dateAd ?? "") ? formatSkyBsDate(dateAd as string, lang) : (lang === "ne" ? toNepaliDigits(dateBs) : dateBs);
+  const adShown = /^\d{4}-\d{2}-\d{2}$/.test(dateAd ?? "") ? formatSkyAdDate(dateAd as string) : (dateAd ?? "");
   const tempShown = weather ? (lang === "ne" ? `${toNepaliDigits(weather.tempC)}°C` : `${weather.tempC}°C`) : "";
   const name = info ? pick(info.name, info.nameEn) : "";
   const address = info ? pick(info.address, info.addressEn) : "";
   const sky = getSkyTheme(hour);
-  const firstName = (userName ?? "").trim().split(/\s+/)[0] || "";
-  const firstNameSize = firstName.length > 14 ? "text-base" : firstName.length > 9 ? "text-lg" : "text-xl";
+  const displayFullName = (userName ?? "").trim();
+  const nameSize = displayFullName.length > 26 ? "text-sm" : displayFullName.length > 18 ? "text-base" : "text-lg sm:text-xl";
 
   return (
     <section className="home-box overflow-hidden bg-white dark:bg-slate-900">
@@ -121,11 +122,11 @@ export function CampusCard({
             <div className="min-w-0">
               <p className={`flex items-center gap-1.5 text-xs font-medium ${sky.labelClass}`}>
                 <span className={`sky-dot-blink inline-block h-2 w-2 shrink-0 rounded-full ${sky.dot}`} aria-hidden="true" />
-                <span className="sky-glow-text">{greeting}{firstName ? "," : ""}</span>
+                <span className="sky-glow-text">{greeting}{displayFullName ? "," : ""}</span>
               </p>
-              {firstName && (
-                <p title={userName} className={`sky-glow-text mt-0.5 break-words font-extrabold leading-tight tracking-tight text-white ${firstNameSize}`}>
-                  {firstName}
+              {displayFullName && (
+                <p title={displayFullName} className={`sky-glow-text mt-0.5 break-words font-extrabold leading-snug tracking-tight text-white ${nameSize}`}>
+                  {displayFullName}
                 </p>
               )}
             </div>
@@ -138,7 +139,7 @@ export function CampusCard({
           {dateAd && (
             <p className="relative z-10 mt-0.5 flex items-center gap-1 text-[11px] text-white/80 num">
               <Sparkles className="h-3 w-3 opacity-80" aria-hidden="true" />
-              <span>{tx("ई.सं.", "AD")} {dateAd}</span>
+              <span>{adShown}</span>
             </p>
           )}
           {weather && (

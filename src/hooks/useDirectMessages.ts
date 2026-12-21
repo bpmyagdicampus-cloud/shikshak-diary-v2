@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { useAuthStore } from "../lib/store";
 import { asRows } from "../lib/crud";
+import { useAuth } from "../lib/auth";
 
 export interface ChatUser {
   id: string;
@@ -9,6 +10,8 @@ export interface ChatUser {
   email: string;
   avatarUrl: string | null;
   role: string;
+  orgId?: string;
+  campusName?: string;
 }
 
 export interface DirectMessage {
@@ -25,6 +28,8 @@ export interface DirectMessage {
  * क्याम्पस भित्रका युजर सूची, लाइभ अनलाइन स्थिति (Supabase Presence) र १-टू-१ म्यासेज हुक
  */
 export function useDirectMessages() {
+  const { can } = useAuth();
+  const isSuper = !!can.superAdmin;
   const orgId = useAuthStore((s) => s.currentCampusId);
   const userId = useAuthStore((s) => s.session?.user.id ?? "");
 
@@ -35,22 +40,30 @@ export function useDirectMessages() {
   const [tableMissing, setTableMissing] = useState(false);
 
   const loadUsers = useCallback(async () => {
-    if (!orgId || !userId) return;
-    const memRes = await supabase
+    if (!userId || (!orgId && !isSuper)) return;
+    let memQuery = supabase
       .from("memberships")
-      .select("user_id,role,is_active")
-      .eq("org_id", orgId)
+      .select("user_id,role,org_id,is_active")
       .eq("is_active", true);
+    if (!isSuper) memQuery = memQuery.eq("org_id", orgId);
 
-    const memRows = asRows<{ user_id: string; role: string; is_active: boolean }>(memRes.data);
-    const roleMap = new Map<string, string>();
+    const [memRes, orgRes] = await Promise.all([
+      memQuery,
+      isSuper ? supabase.from("organizations").select("id,name") : Promise.resolve({ data: [] }),
+    ]);
+
+    const orgMap = new Map<string, string>();
+    asRows<{ id: string; name: string }>(orgRes.data).forEach((o) => orgMap.set(o.id, o.name));
+
+    const memRows = asRows<{ user_id: string; role: string; org_id: string; is_active: boolean }>(memRes.data);
+    const metaMap = new Map<string, { role: string; orgId: string }>();
     memRows.forEach((m) => {
       if (m.user_id && m.user_id !== userId) {
-        if (!roleMap.has(m.user_id)) roleMap.set(m.user_id, m.role);
+        if (!metaMap.has(m.user_id)) metaMap.set(m.user_id, { role: m.role, orgId: m.org_id });
       }
     });
 
-    const ids = Array.from(roleMap.keys());
+    const ids = Array.from(metaMap.keys());
     if (ids.length === 0) {
       setUsers([]);
       return;
@@ -66,26 +79,30 @@ export function useDirectMessages() {
 
     const list: ChatUser[] = ids.map((id) => {
       const p = profMap.get(id);
+      const meta = metaMap.get(id)!;
       return {
         id,
         fullName: p?.full_name?.trim() || p?.email?.trim() || "User",
         email: p?.email?.trim() || "",
         avatarUrl: p?.avatar_url ?? null,
-        role: roleMap.get(id) ?? "teacher",
+        role: meta.role,
+        orgId: meta.orgId,
+        campusName: isSuper ? (orgMap.get(meta.orgId) ?? "") : undefined,
       };
     });
     list.sort((a, b) => a.fullName.localeCompare(b.fullName));
     setUsers(list);
-  }, [orgId, userId]);
+  }, [orgId, userId, isSuper]);
 
   const loadMessages = useCallback(async () => {
     if (!orgId || !userId) return;
     setLoading(true);
-    const res = await supabase
+    let q = supabase
       .from("direct_messages")
       .select("id,org_id,sender_id,recipient_id,body,read_at,created_at")
-      .eq("org_id", orgId)
-      .or(`sender_id.eq.${userId},recipient_id.eq.${userId}`)
+      .or(`sender_id.eq.${userId},recipient_id.eq.${userId}`);
+    if (!isSuper && orgId) q = q.eq("org_id", orgId);
+    const res = await q
       .order("created_at", { ascending: true })
       .limit(500);
     setLoading(false);
@@ -98,7 +115,7 @@ export function useDirectMessages() {
     }
     setTableMissing(false);
     setMessages(asRows<DirectMessage>(res.data));
-  }, [orgId, userId]);
+  }, [orgId, userId, isSuper]);
 
   useEffect(() => {
     void loadUsers();
@@ -196,11 +213,14 @@ export function useDirectMessages() {
   const sendMessage = useCallback(
     async (recipientId: string, body: string): Promise<string | null> => {
       const text = body.trim();
-      if (!orgId || !userId || !recipientId || !text) return null;
+      if (!userId || !recipientId || !text) return null;
+      const targetUser = users.find((u) => u.id === recipientId);
+      const targetOrgId = isSuper ? (targetUser?.orgId || orgId) : orgId;
+      if (!targetOrgId) return null;
       const res = await supabase
         .from("direct_messages")
         .insert({
-          org_id: orgId,
+          org_id: targetOrgId,
           sender_id: userId,
           recipient_id: recipientId,
           body: text,
@@ -212,7 +232,7 @@ export function useDirectMessages() {
       setMessages((prev) => (prev.some((m) => m.id === inserted.id) ? prev : [...prev, inserted]));
       return null;
     },
-    [orgId, userId]
+    [orgId, userId, isSuper, users]
   );
 
   const markThreadRead = useCallback(
