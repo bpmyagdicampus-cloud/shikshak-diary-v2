@@ -19,7 +19,7 @@ interface Props {
   csOptions: { id: string; label: string }[];
 }
 
-interface OrgInfo { name: string; name_en: string | null; address: string | null }
+interface OrgInfo { name: string; name_en: string | null; address: string | null; phone?: string | null; email?: string | null; website?: string | null; logo_url?: string | null }
 
 const TH = "border border-slate-400 bg-slate-100 px-2 py-1.5 text-left text-xs font-semibold text-slate-700";
 const TD = "border border-slate-400 px-2 py-1.5 text-sm text-slate-900";
@@ -31,7 +31,7 @@ export default function InternalEvaluation({ csOptions }: Props) {
   const [showScheme, setShowScheme] = useState(false);
   useEffect(() => {
     if (!orgId) return;
-    supabase.from("organizations").select("name,name_en,address").eq("id", orgId).maybeSingle().then(({ data }) => setOrg((data as OrgInfo | null) ?? null));
+    supabase.from("organizations").select("name,name_en,address,phone,email,website,logo_url").eq("id", orgId).maybeSingle().then(({ data }) => setOrg((data as OrgInfo | null) ?? null));
   }, [orgId]);
   const campusName = org ? pick(org.name, org.name_en) : "";
   const { can } = useAuth();

@@ -182,11 +182,16 @@ export default function AcademicCalendar() {
   });
   const [initialDraft, setInitialDraft] = useState<ItemDraft>(() => emptyItem(""));
 
+  const restoreEventModal = useCallback((v: EventModalState | null) => {
+    if (v) setEventModal(v);
+  }, []);
+  const isNewEventModal = useCallback((v: EventModalState) => v.open && v.mode === "create", []);
+
   usePersistedModal<EventModalState>(
     "academic-calendar:event-form",
-    eventModal,
-    setEventModal,
-    eventModal.open && eventModal.mode !== "view"
+    eventModal.open ? eventModal : null,
+    restoreEventModal,
+    isNewEventModal
   );
 
   const myDeptIds = useMemo(
@@ -398,11 +403,11 @@ export default function AcademicCalendar() {
     setSummaryModalOpen(true);
   };
 
-  const saveSummaryDraft = async () => {
-    if (!summaryDraft) return;
+  const saveSummaryDraft = async (): Promise<boolean> => {
+    if (!summaryDraft) return false;
     if (summaryDraft.classStart && summaryDraft.classEnd && summaryDraft.classEnd < summaryDraft.classStart) {
       toast.error(tx("कक्षा अन्त्य सुरुभन्दा पछि हुनुपर्छ।", "Class end must be after class start."));
-      return;
+      return false;
     }
     setBusy(true);
     const ok = await writeOp(
@@ -426,6 +431,7 @@ export default function AcademicCalendar() {
       notifyHome();
       await load();
     }
+    return ok;
   };
 
   const openCreateModal = () => {
@@ -1158,7 +1164,7 @@ export default function AcademicCalendar() {
         onCancel={() => closeEventModal(true)}
         onSave={
           eventModal.mode !== "view" && canEdit
-            ? () => void saveItemPayload(eventModal.draft, eventModal.editingId)
+            ? () => saveItemPayload(eventModal.draft, eventModal.editingId)
             : undefined
         }
         viewContent={
@@ -1231,7 +1237,7 @@ export default function AcademicCalendar() {
             setSummaryModalOpen(false);
             toast.info(tx("रद्द गरियो", "Cancelled"));
           }}
-          onSave={canEdit ? () => void saveSummaryDraft() : undefined}
+          onSave={canEdit ? () => saveSummaryDraft() : undefined}
           viewContent={null}
           editContent={
             <div className="grid gap-4 sm:grid-cols-2">
