@@ -3,6 +3,7 @@ import { Printer, Pencil, Check, CalendarRange } from "lucide-react";
 import { useT } from "../../lib/i18n";
 import { adIsoToBs, toNepaliDigits } from "../../lib/dates";
 import BsDateInput from "../common/BsDateInput";
+import { ReportLetterhead, useReportOrg } from "../reports/ReportLetterhead";
 
 export interface MatrixCalendarItem {
   id: string;
@@ -244,7 +245,8 @@ export default function AcademicCalendarMatrix({
   items,
   canEdit,
 }: Props) {
-  const { tx, lang } = useT();
+  const { tx, pick, lang } = useT();
+  const reportOrg = useReportOrg();
   const [editingMeta, setEditingMeta] = useState(false);
 
   const loadPrefs = (): ReportPrefs => {
@@ -386,24 +388,24 @@ export default function AcademicCalendarMatrix({
       </div>
 
       {/* Single-page Printable Official Report Sheet */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm print:rounded-none print:border-0 print:p-2 print:shadow-none print:break-inside-avoid dark:border-slate-800 dark:bg-slate-900">
-        <div className="mb-3 text-center print:mb-2">
-          {editingMeta ? (
-            <div className="mx-auto max-w-md space-y-1.5 print:hidden">
-              <input className="field h-8 text-center text-xs uppercase tracking-wider" value={prefs.university} onChange={(e) => setPrefs((p) => ({ ...p, university: e.target.value }))} placeholder="University" />
-              <input className="field h-9 text-center text-lg font-bold uppercase" value={prefs.campusName} onChange={(e) => setPrefs((p) => ({ ...p, campusName: e.target.value }))} placeholder="Campus Name" />
-            </div>
-          ) : (
-            <>
-              <p className="text-[11px] font-medium uppercase tracking-widest text-slate-600 print:text-[9px] dark:text-slate-400">{prefs.university}</p>
-              <h2 className="text-xl font-extrabold uppercase tracking-wide text-slate-900 sm:text-2xl print:text-lg dark:text-slate-100">{prefs.campusName || campusName}</h2>
-            </>
-          )}
-          <p className="mt-0.5 text-sm font-bold text-slate-800 print:text-xs dark:text-slate-200">
-            {tx("शैक्षिक कार्यतालिका · Academic Calendar", "Academic Calendar")}
-          </p>
-          <p className="text-xs text-slate-600 print:text-[10px] dark:text-slate-400">{deptName}</p>
-        </div>
+      <div className="print-sheet report-sheet rounded-xl border border-slate-200 border-t-4 border-t-indigo-600 bg-white p-5 shadow-sm print:rounded-none print:border-0 print:p-2 print:shadow-none print:break-inside-avoid dark:border-slate-800 dark:bg-slate-900">
+        {editingMeta ? (
+          <div className="mx-auto mb-3 max-w-md space-y-1.5 print:hidden">
+            <input className="field h-8 text-center text-xs uppercase tracking-wider" value={prefs.university} onChange={(e) => setPrefs((p) => ({ ...p, university: e.target.value }))} placeholder="University" />
+            <input className="field h-9 text-center text-lg font-bold uppercase" value={prefs.campusName} onChange={(e) => setPrefs((p) => ({ ...p, campusName: e.target.value }))} placeholder="Campus Name" />
+          </div>
+        ) : (
+          <ReportLetterhead
+            campusName={reportOrg ? pick(reportOrg.name, reportOrg.name_en) : (prefs.campusName || campusName)}
+            campusAddress={reportOrg ? pick(reportOrg.address ?? "", reportOrg.address_en) : ""}
+            campusPhone={reportOrg?.phone ?? undefined}
+            campusEmail={reportOrg?.email ?? undefined}
+            campusWebsite={reportOrg?.website ?? undefined}
+            campusLogo={reportOrg?.logo_url ?? undefined}
+            title={tx("शैक्षिक कार्यतालिका", "Academic Calendar")}
+            metaLine={[deptName, className && className !== deptName ? className : "", yearName ? `${tx("शैक्षिक सत्र", "Academic Year")}: ${yearName}` : ""].filter(Boolean).join(" · ")}
+          />
+        )}
 
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-800 print:text-[10px] dark:text-slate-200">
           <span>{className || deptName}</span>

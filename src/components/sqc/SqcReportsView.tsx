@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Download, FileSpreadsheet, Printer, Search, RotateCcw, X, Save } from "lucide-react";
+import { FileText, FileSpreadsheet, Printer, Search, RotateCcw, X, Save } from "lucide-react";
 import { useT } from "../../lib/i18n";
 import { displayDate } from "../../lib/dates";
-import { downloadCsv, downloadExcel, printOrPdf, type ExportTable } from "../../lib/exporters";
+import { downloadWord, downloadExcel, printOrPdf, type ExportTable } from "../../lib/exporters";
 import { computeAutoRemark, formatDuration, isClassHeldStatus, minutesDiff } from "../../lib/sqcHelpers";
 import { deleteRecordById, toggleRecordActive } from "../../lib/recordCrud";
 import RecordActionsBar from "../common/RecordActionsBar";
+import { useReportOrg } from "../reports/ReportLetterhead";
 import type {
   SqcAdminStatus,
   SqcClassOption,
@@ -34,7 +35,8 @@ export default function SqcReportsView({
   onReload,
   onRespond,
 }: Props) {
-  const { tx } = useT();
+  const { tx, lang, pick } = useT();
+  const org = useReportOrg();
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [classFilter, setClassFilter] = useState("");
@@ -149,7 +151,13 @@ export default function SqcReportsView({
 
   const buildExport = (): ExportTable => ({
     title: tx("SQC दैनिक कक्षा अनुगमन प्रतिवेदन", "SQC Daily Class Monitoring Report"),
-    campus: campusName,
+    campus: org ? pick(org.name, org.name_en) : campusName,
+    campusAddress: org ? pick(org.address ?? "", org.address_en) : "",
+    campusPhone: org?.phone ?? undefined,
+    campusEmail: org?.email ?? undefined,
+    campusWebsite: org?.website ?? undefined,
+    campusLogo: org?.logo_url ?? undefined,
+    lang,
     meta: [
       [tx("अवधि", "Date range"), `${fromDate || "—"} → ${toDate || "—"}`],
       [tx("कुल अभिलेख", "Total records"), String(filtered.length)],
@@ -186,6 +194,11 @@ export default function SqcReportsView({
         [...auto, l.remarks].filter(Boolean).join("; ") || "—",
       ];
     }),
+    signatures: [
+      { role: tx("SQC प्रतिनिधि", "SQC Representative"), name: "" },
+      { role: tx("विभागीय प्रमुख", "Department Head"), name: "" },
+      { role: tx("क्याम्पस प्रमुख", "Campus Chief"), name: org?.head_name ?? "" },
+    ],
   });
 
   return (
@@ -198,13 +211,13 @@ export default function SqcReportsView({
             <button type="button" className="btn-ghost text-xs" onClick={resetFilters}>
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> {tx("रिसेट", "Reset")}
             </button>
-            <button type="button" className="btn-ghost text-xs" disabled={!filtered.length} onClick={() => downloadCsv(buildExport(), "sqc-detailed-report")}>
-              <Download className="h-3.5 w-3.5" aria-hidden="true" /> CSV
+            <button type="button" className="btn-ghost btn-sm whitespace-nowrap" disabled={!filtered.length} onClick={() => downloadWord(buildExport(), "sqc-detailed-report")}>
+              <FileText className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" /> MS Word
             </button>
-            <button type="button" className="btn-ghost text-xs" disabled={!filtered.length} onClick={() => downloadExcel(buildExport(), "sqc-detailed-report")}>
-              <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" /> Excel
+            <button type="button" className="btn-ghost btn-sm whitespace-nowrap" disabled={!filtered.length} onClick={() => downloadExcel(buildExport(), "sqc-detailed-report")}>
+              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" /> Excel
             </button>
-            <button type="button" className="btn text-xs" disabled={!filtered.length} onClick={() => printOrPdf(buildExport())}>
+            <button type="button" className="btn btn-sm whitespace-nowrap" disabled={!filtered.length} onClick={() => printOrPdf(buildExport())}>
               <Printer className="h-3.5 w-3.5" aria-hidden="true" /> {tx("छाप्नुहोस् / PDF", "Print / PDF")}
             </button>
           </div>

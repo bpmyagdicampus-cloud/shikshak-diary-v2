@@ -2,6 +2,7 @@ import { useT } from "../../lib/i18n";
 import { CRITERIA, MAX_SCORE, totalOf, percentOf, gradeOf } from "../../lib/peerScore";
 import { displayDate } from "../../lib/dates";
 import type { PeerRow } from "../../hooks/usePeerObservations";
+import { ReportLetterhead, useReportOrg } from "../reports/ReportLetterhead";
 
 /** आधिकारिक प्रिन्ट: क्याम्पसको शीर्षक, विवरण, १० मापदण्डको तालिका, जम्मा र ग्रेड, र सुझाव */
 
@@ -18,7 +19,8 @@ const TD = "border border-slate-400 px-2 py-1 text-sm align-top";
 const TH = "border border-slate-400 bg-slate-100 px-2 py-1 text-left text-xs font-semibold";
 
 export default function PeerObservationPrint({ r, campusName, campusAddress, observerName, observedName, datePref }: Props) {
-  const { tx, lang } = useT();
+  const { tx, lang, pick } = useT();
+  const org = useReportOrg();
   const total = totalOf(r.scores);
   const pct = percentOf(total);
   const grade = gradeOf(pct);
@@ -35,11 +37,16 @@ export default function PeerObservationPrint({ r, campusName, campusAddress, obs
   ];
   return (
     <div className="print-sheet text-slate-900">
-      <header className="mb-4 text-center">
-        <h1 className="text-lg font-bold uppercase">{campusName}</h1>
-        {campusAddress && <p className="text-sm">{campusAddress}</p>}
-        <h2 className="mt-3 text-base font-bold underline">{tx("सहकर्मी शिक्षण अवलोकन फारम", "Peer teaching observation form")}</h2>
-      </header>
+      <ReportLetterhead
+        campusName={org ? pick(org.name, org.name_en) : campusName}
+        campusAddress={(org ? pick(org.address ?? "", org.address_en) : campusAddress) || undefined}
+        campusPhone={org?.phone ?? undefined}
+        campusEmail={org?.email ?? undefined}
+        campusWebsite={org?.website ?? undefined}
+        campusLogo={org?.logo_url ?? undefined}
+        title={tx("सहकर्मी शिक्षण अवलोकन फारम", "Peer teaching observation form")}
+        metaLine={[r.department, r.classLevel, displayDate(r.date, datePref)].filter(Boolean).join(" · ")}
+      />
       <table className="mb-4 w-full border-collapse">
         <tbody>
           {info.map(([k, v]) => (

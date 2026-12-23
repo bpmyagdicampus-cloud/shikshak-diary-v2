@@ -12,36 +12,36 @@ function getSkyTheme(hour: number) {
   if (hour >= 5 && hour < 12) {
     return {
       key: "morning" as const,
-      bg: "bg-gradient-to-br from-sky-500 via-indigo-500 to-amber-400",
-      topBar: "from-amber-400 via-sky-500 to-indigo-600",
-      dot: "bg-amber-200",
+      bg: "bg-gradient-to-br from-sky-400 via-indigo-400 to-amber-300",
+      topBar: "from-amber-300 via-sky-400 to-indigo-500",
+      dot: "bg-amber-100",
       labelClass: "text-sky-50",
     };
   }
   if (hour >= 12 && hour < 17) {
     return {
       key: "afternoon" as const,
-      bg: "bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-600",
-      topBar: "from-sky-400 via-blue-500 to-indigo-600",
-      dot: "bg-yellow-200",
-      labelClass: "text-sky-100",
+      bg: "bg-gradient-to-br from-sky-400 via-blue-500 to-indigo-500",
+      topBar: "from-sky-300 via-blue-400 to-indigo-500",
+      dot: "bg-yellow-100",
+      labelClass: "text-sky-50",
     };
   }
   if (hour >= 17 && hour < 20) {
     return {
       key: "evening" as const,
-      bg: "bg-gradient-to-br from-orange-500 via-rose-500 to-purple-700",
-      topBar: "from-orange-400 via-rose-500 to-purple-700",
-      dot: "bg-amber-200",
+      bg: "bg-gradient-to-br from-orange-400 via-rose-400 to-purple-600",
+      topBar: "from-orange-300 via-rose-400 to-purple-600",
+      dot: "bg-amber-100",
       labelClass: "text-orange-50",
     };
   }
   return {
     key: "night" as const,
-    bg: "bg-gradient-to-br from-slate-900 via-indigo-950 to-violet-950",
-    topBar: "from-slate-800 via-indigo-700 to-violet-700",
+    bg: "bg-gradient-to-br from-slate-700 via-indigo-800 to-violet-800",
+    topBar: "from-slate-600 via-indigo-600 to-violet-600",
     dot: "bg-indigo-200",
-    labelClass: "text-indigo-200",
+    labelClass: "text-indigo-100",
   };
 }
 
@@ -74,6 +74,10 @@ export function CampusCard({
   const { tx, pick, lang } = useT();
   const bsShown = /^\d{4}-\d{2}-\d{2}$/.test(dateAd ?? "") ? formatSkyBsDate(dateAd as string, lang) : (lang === "ne" ? toNepaliDigits(dateBs) : dateBs);
   const adShown = /^\d{4}-\d{2}-\d{2}$/.test(dateAd ?? "") ? formatSkyAdDate(dateAd as string) : (dateAd ?? "");
+  const weekdayIdx = /^\d{4}-\d{2}-\d{2}$/.test(dateAd ?? "") ? new Date(`${dateAd}T00:00:00`).getDay() : new Date().getDay();
+  const weekdaysNe = ["\u0906\u0907\u0924\u092c\u093e\u0930", "\u0938\u094b\u092e\u092c\u093e\u0930", "\u092e\u0902\u0917\u0932\u092c\u093e\u0930", "\u092c\u0941\u0927\u092c\u093e\u0930", "\u092c\u093f\u0939\u0940\u092c\u093e\u0930", "\u0936\u0941\u0915\u094d\u0930\u092c\u093e\u0930", "\u0936\u0928\u093f\u092c\u093e\u0930"];
+  const weekdaysEn = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const weekdayShown = lang === "ne" ? weekdaysNe[weekdayIdx] : weekdaysEn[weekdayIdx];
   const tempShown = weather ? (lang === "ne" ? `${toNepaliDigits(weather.tempC)}°C` : `${weather.tempC}°C`) : "";
   const name = info ? pick(info.name, info.nameEn) : "";
   const address = info ? pick(info.address, info.addressEn) : "";
@@ -135,7 +139,11 @@ export function CampusCard({
             {sky.key === "evening" && <Sunset className="mt-0.5 h-4 w-4 shrink-0 text-amber-200 sky-glow-text" aria-hidden="true" />}
             {sky.key === "night" && <Moon className="mt-0.5 h-4 w-4 shrink-0 text-indigo-200 sky-glow-text" aria-hidden="true" />}
           </div>
-          <p className="sky-glow-text relative z-10 mt-1.5 text-lg font-bold tracking-wide num sm:text-xl">{bsShown}</p>
+          <p className="sky-glow-text relative z-10 mt-1.5 flex items-baseline gap-1.5 whitespace-nowrap text-sm font-bold tracking-wide num sm:text-[15.5px]">
+            <span>{bsShown}</span>
+            <span className="opacity-70">·</span>
+            <span className="text-[12.5px] font-semibold opacity-95 sm:text-[13.5px]">{weekdayShown}</span>
+          </p>
           {dateAd && (
             <p className="relative z-10 mt-0.5 flex items-center gap-1 text-[11px] text-white/80 num">
               <Sparkles className="h-3 w-3 opacity-80" aria-hidden="true" />

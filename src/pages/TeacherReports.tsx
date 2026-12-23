@@ -6,6 +6,7 @@ import {
   Activity,
   Printer,
   FileSpreadsheet,
+  FileText,
   RefreshCw,
 } from "lucide-react";
 import { supabase } from "../lib/supabase";
@@ -13,9 +14,10 @@ import { useT } from "../lib/i18n";
 import { useAuth } from "../lib/auth";
 import { useAuthStore } from "../lib/store";
 import { asRows } from "../lib/crud";
-import { displayDate } from "../lib/dates";
-import { downloadExcel, printOrPdf, type ExportTable } from "../lib/exporters";
+import { displayDate, toNepaliDigits } from "../lib/dates";
+import { downloadExcel, downloadWord, type ExportTable } from "../lib/exporters";
 import PlanStatusBadge from "../components/plans/PlanStatusBadge";
+import { ReportLetterhead, ReportSignatures, useReportOrg } from "../components/reports/ReportLetterhead";
 import type { PlanStatus } from "../hooks/usePlanning";
 
 type SubTab = "diary" | "plans" | "activities";
@@ -58,19 +60,22 @@ interface ActivityReportRow {
 }
 
 export default function TeacherReports() {
-  const { tx, pick } = useT();
+  const { tx, pick, lang } = useT();
   const { can } = useAuth();
+  const org = useReportOrg();
   const orgId = useAuthStore((s) => s.currentCampusId);
   const myUserId = useAuthStore((s) => s.session?.user.id ?? null);
-  const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
+  const myProfile = useAuthStore((s) => s.profile);
+  const datePref = myProfile?.datePref ?? "bs";
   const isAdminOrHod = can.campusAdmin || can.deptHead || can.superAdmin;
+  const showTeacherCol = isAdminOrHod;
+  const isNe = lang === "ne";
 
   const [subTab, setSubTab] = useState<SubTab>("plans");
   const [teacherId, setTeacherId] = useState<string>(isAdminOrHod ? "" : (myUserId ?? ""));
   const [planStatusFilter, setPlanStatusFilter] = useState<"approved" | "submitted" | "all">("approved");
   const [loading, setLoading] = useState(false);
 
-  const [campusName, setCampusName] = useState("");
   const [teachers, setTeachers] = useState<TeacherOpt[]>([]);
   const [csMap, setCsMap] = useState<Map<string, { label: string; teacherId: string | null }>>(new Map());
   const [diaries, setDiaries] = useState<DiaryRow[]>([]);
@@ -85,8 +90,7 @@ export default function TeacherReports() {
     if (!orgId) return;
     setLoading(true);
     try {
-      const [orgRes, memRes, csRes] = await Promise.all([
-        supabase.from("organizations").select("name,name_en").eq("id", orgId).maybeSingle(),
+      const [memRes, csRes] = await Promise.all([
         supabase
           .from("memberships")
           .select("user_id")
@@ -95,9 +99,6 @@ export default function TeacherReports() {
           .eq("is_active", true),
         supabase.from("class_subjects").select("id,class_id,subject_id,teacher_user_id").eq("org_id", orgId).is("archived_at", null),
       ]);
-
-      const orgData = orgRes.data as { name: string; name_en: string | null } | null;
-      if (orgData) setCampusName(pick(orgData.name, orgData.name_en));
 
       const memIds = [...new Set(asRows<{ user_id: string }>(memRes.data).map((m) => m.user_id))];
       const csRows = asRows<{ id: string; class_id: string; subject_id: string; teacher_user_id: string | null }>(csRes.data);
@@ -128,7 +129,6 @@ export default function TeacherReports() {
 
       const csIds = csRows.map((r) => r.id);
 
-      // Load Diary, Plans (Units + Lessons + Blended), and Activities (teaching_activities + leaves + peer)
       const [dRes, uRes, lRes, bRes, actRes, leaveRes, peerRes] = await Promise.all([
         supabase
           .from("diary_entries")
@@ -268,12 +268,14 @@ export default function TeacherReports() {
     void loadAll();
   }, [loadAll]);
 
-  const teacherName = (id: string | null) => teachers.find((t) => t.id === id)?.name ?? "—";
+  const teacherName = (id: string | null) => teachers.find((t) => t.id === id)?.name ?? myProfile?.fullName ?? "—";
   const effectiveTeacher = isAdminOrHod ? teacherId : (myUserId ?? "");
+  const headerTeacherLabel = effectiveTeacher ? teacherName(effectiveTeacher) : tx("सबै शिक्षक", "All Teachers");
+  const fmtNum = (n: string | number) => (isNe ? toNepaliDigits(String(n)) : String(n));
 
   const filteredDiaries = useMemo(
     () => diaries.filter((d) => !effectiveTeacher || d.teacher_user_id === effectiveTeacher),
-    [diaries, effectiveTeacher]
+    [diaries, effectiveTeacher],
   );
 
   const filteredPlans = useMemo(
@@ -281,14 +283,14 @@ export default function TeacherReports() {
       plans.filter(
         (p) =>
           (!effectiveTeacher || p.teacherId === effectiveTeacher) &&
-          (planStatusFilter === "all" || p.status === planStatusFilter)
+          (planStatusFilter === "all" || p.status === planStatusFilter),
       ),
-    [plans, effectiveTeacher, planStatusFilter]
+    [plans, effectiveTeacher, planStatusFilter],
   );
 
   const filteredActivities = useMemo(
     () => activities.filter((a) => !effectiveTeacher || a.teacherId === effectiveTeacher),
-    [activities, effectiveTeacher]
+    [activities, effectiveTeacher],
   );
 
   const kindLabel = (k: PlanReportRow["kind"]) =>
@@ -297,274 +299,347 @@ export default function TeacherReports() {
   const sourceLabel = (s: ActivityReportRow["source"]) =>
     s === "activity" ? tx("अनुसन्धान/गतिविधि", "Research/Activity") : s === "leave" ? tx("बिदा", "Leave") : tx("सहकर्मी अवलोकन", "Peer Observation");
 
+  const campusName = org ? (isNe ? org.name || org.name_en || "" : org.name_en || org.name || "") : "";
+  const campusAddress = org ? (isNe ? org.address || org.address_en || "" : org.address_en || org.address || "") : "";
+
+  const reportTitle =
+    subTab === "plans"
+      ? tx("शिक्षक योजना प्रतिवेदन", "Teacher's Approved Plans Report")
+      : subTab === "diary"
+        ? tx("शिक्षक दैनिक डायरी प्रतिवेदन", "Teacher's Daily Diary Report")
+        : tx("शिक्षक अन्य गतिविधि प्रतिवेदन", "Teacher's Activities Report");
+
   const buildExport = (): ExportTable => {
-    const tLabel = effectiveTeacher ? teacherName(effectiveTeacher) : tx("सबै शिक्षक", "All Teachers");
+    const common = {
+      campus: campusName,
+      campusAddress,
+      campusPhone: org?.phone || undefined,
+      campusEmail: org?.email || undefined,
+      campusWebsite: org?.website || undefined,
+      campusLogo: org?.logo_url || undefined,
+      lang,
+      signatures: [
+        { role: tx("पेश गर्ने", "Submitted by"), name: effectiveTeacher ? headerTeacherLabel : "" },
+        { role: tx("जाँच गर्ने (विभागीय प्रमुख)", "Checked by"), name: "" },
+        { role: tx("स्वीकृत गर्ने (क्याम्पस प्रमुख)", "Approved by"), name: org?.head_name || "" },
+      ],
+    };
+
     if (subTab === "diary") {
       return {
-        title: tx("शिक्षक डायरी प्रतिवेदन", "Teacher Diary Report"),
-        campus: campusName,
-        meta: [[tx("शिक्षक", "Teacher"), tLabel], [tx("कुल कक्षा", "Total Entries"), String(filteredDiaries.length)]],
-        headers: [tx("मिति", "Date"), tx("शिक्षक", "Teacher"), tx("कक्षा-विषय", "Class-Subject"), tx("पढाएको विषयवस्तु", "Topic Taught"), "LH", tx("उपस्थिति", "Attendance")],
-        rows: filteredDiaries.map((d) => [
-          displayDate(d.entry_date, datePref),
-          teacherName(d.teacher_user_id),
-          csMap.get(d.class_subject_id)?.label ?? "—",
-          d.topic_taught || "—",
-          d.lh,
-          d.students_present != null ? `${d.students_present}/${d.students_total ?? "?"}` : "—",
-        ]),
+        ...common,
+        title: reportTitle,
+        meta: [[tx("शिक्षक", "Teacher"), headerTeacherLabel], [tx("कुल कक्षा", "Total Entries"), fmtNum(filteredDiaries.length)]],
+        headers: showTeacherCol
+          ? [tx("मिति", "Date"), tx("शिक्षक", "Teacher"), tx("कक्षा-विषय", "Class-Subject"), tx("पढाएको विषयवस्तु", "Topic Taught"), "LH", tx("उपस्थिति", "Attendance")]
+          : [tx("मिति", "Date"), tx("कक्षा-विषय", "Class-Subject"), tx("पढाएको विषयवस्तु", "Topic Taught"), "LH", tx("उपस्थिति", "Attendance")],
+        rows: filteredDiaries.map((d) =>
+          showTeacherCol
+            ? [
+                displayDate(d.entry_date, datePref),
+                teacherName(d.teacher_user_id),
+                csMap.get(d.class_subject_id)?.label ?? "—",
+                d.topic_taught || "—",
+                d.lh,
+                d.students_present != null ? `${d.students_present}/${d.students_total ?? "?"}` : "—",
+              ]
+            : [
+                displayDate(d.entry_date, datePref),
+                csMap.get(d.class_subject_id)?.label ?? "—",
+                d.topic_taught || "—",
+                d.lh,
+                d.students_present != null ? `${d.students_present}/${d.students_total ?? "?"}` : "—",
+              ],
+        ),
       };
     }
+
     if (subTab === "plans") {
       return {
-        title: tx("शिक्षक योजना प्रतिवेदन", "Teacher Plans Report"),
-        campus: campusName,
-        meta: [[tx("शिक्षक", "Teacher"), tLabel], [tx("स्थिति", "Status"), planStatusFilter.toUpperCase()]],
-        headers: [tx("प्रकार", "Type"), tx("शिक्षक", "Teacher"), tx("कक्षा-विषय", "Class-Subject"), tx("शीर्षक", "Title"), tx("अवधि/मिति", "Date"), "LH", tx("स्थिति", "Status")],
-        rows: filteredPlans.map((p) => [
-          kindLabel(p.kind),
-          teacherName(p.teacherId),
-          csMap.get(p.classSubjectId)?.label ?? "—",
-          p.title,
-          p.dateLabel,
-          p.lh,
-          p.status,
-        ]),
+        ...common,
+        title: reportTitle,
+        meta: [[tx("शिक्षक", "Teacher"), headerTeacherLabel], [tx("स्थिति", "Status"), planStatusFilter.toUpperCase()]],
+        headers: showTeacherCol
+          ? [tx("प्रकार", "Type"), tx("शिक्षक", "Teacher"), tx("कक्षा-विषय", "Class-Subject"), tx("शीर्षक", "Title"), tx("अवधि/मिति", "Date"), "LH", tx("स्थिति", "Status")]
+          : [tx("प्रकार", "Type"), tx("कक्षा-विषय", "Class-Subject"), tx("शीर्षक", "Title"), tx("अवधि/मिति", "Date"), "LH", tx("स्थिति", "Status")],
+        rows: filteredPlans.map((p) =>
+          showTeacherCol
+            ? [kindLabel(p.kind), teacherName(p.teacherId), csMap.get(p.classSubjectId)?.label ?? "—", p.title, p.dateLabel, p.lh, p.status]
+            : [kindLabel(p.kind), csMap.get(p.classSubjectId)?.label ?? "—", p.title, p.dateLabel, p.lh, p.status],
+        ),
       };
     }
+
     return {
-      title: tx("शिक्षक अन्य गतिविधि प्रतिवेदन", "Teacher Other Activities Report"),
-      campus: campusName,
-      meta: [[tx("शिक्षक", "Teacher"), tLabel]],
-      headers: [tx("मिति", "Date"), tx("शिक्षक", "Teacher"), tx("प्रकार", "Category"), tx("शीर्षक", "Title"), tx("विवरण", "Details"), tx("परिमाण/स्थिति", "Qty/Status")],
-      rows: filteredActivities.map((a) => [
-        displayDate(a.date, datePref),
-        teacherName(a.teacherId),
-        sourceLabel(a.source),
-        a.title,
-        a.detail,
-        a.statusOrQty,
-      ]),
+      ...common,
+      title: reportTitle,
+      meta: [[tx("शिक्षक", "Teacher"), headerTeacherLabel], [tx("कुल गतिविधि", "Total Activities"), fmtNum(filteredActivities.length)]],
+      headers: showTeacherCol
+        ? [tx("मिति", "Date"), tx("शिक्षक", "Teacher"), tx("प्रकार", "Category"), tx("शीर्षक", "Title"), tx("विवरण", "Details"), tx("परिमाण/स्थिति", "Qty/Status")]
+        : [tx("मिति", "Date"), tx("प्रकार", "Category"), tx("शीर्षक", "Title"), tx("विवरण", "Details"), tx("परिमाण/स्थिति", "Qty/Status")],
+      rows: filteredActivities.map((a) =>
+        showTeacherCol
+          ? [displayDate(a.date, datePref), teacherName(a.teacherId), sourceLabel(a.source), a.title, a.detail, a.statusOrQty]
+          : [displayDate(a.date, datePref), sourceLabel(a.source), a.title, a.detail, a.statusOrQty],
+      ),
     };
   };
 
   return (
-    <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+    <div className="space-y-3 sm:space-y-4">
+      {/* Page Header & Actions (hidden on print) */}
+      <div className="page-toolbar print:hidden">
+        <div className="min-w-0">
           <h1 className="page-title flex items-center gap-2">
-            <Users className="h-6 w-6 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
-            {tx("शिक्षक प्रतिवेदन (Teacher's Reports)", "Teacher's Reports")}
+            <Users className="h-5 w-5 shrink-0 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+            {tx("शिक्षक प्रतिवेदन", "Teacher's Reports")}
           </h1>
-          <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
+          <p className="helper mt-0.5">
             {tx("शिक्षकको डायरी, स्वीकृत शिक्षण योजना र अन्य गतिविधिहरूको एकीकृत प्रतिवेदन।", "Consolidated reports of teacher diaries, approved teaching plans, and other activities.")}
           </p>
         </div>
 
-        <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar">
-          <button type="button" onClick={() => void loadAll()} className="btn-ghost min-h-[34px] h-8 shrink-0 whitespace-nowrap px-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button type="button" onClick={() => void loadAll()} className="btn-ghost btn-sm whitespace-nowrap">
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            {tx("ताजा पार्नुहोस्", "Refresh")}
+            {tx("ताजा", "Refresh")}
           </button>
-          <button type="button" onClick={() => downloadExcel(buildExport(), `teacher-${subTab}-report`)} className="btn-ghost min-h-[34px] h-8 shrink-0 whitespace-nowrap px-2.5 text-xs">
-            <FileSpreadsheet className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+          <button type="button" onClick={() => downloadWord(buildExport(), `teacher-${subTab}-report`)} className="btn-ghost btn-sm whitespace-nowrap">
+            <FileText className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
+            MS Word
+          </button>
+          <button type="button" onClick={() => downloadExcel(buildExport(), `teacher-${subTab}-report`)} className="btn-ghost btn-sm whitespace-nowrap">
+            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
             Excel
           </button>
-          <button type="button" onClick={() => printOrPdf(buildExport())} className="btn min-h-[34px] h-8 shrink-0 whitespace-nowrap px-3 text-xs">
-            <Printer className="h-4 w-4" aria-hidden="true" />
+          <button type="button" onClick={() => window.print()} className="btn btn-sm whitespace-nowrap">
+            <Printer className="h-3.5 w-3.5" aria-hidden="true" />
             {tx("प्रिन्ट / PDF", "Print / PDF")}
           </button>
         </div>
       </div>
 
-      {/* Filters & Sub-tabs */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap gap-2">
+      {/* Filters & Sub-tabs (hidden on print) */}
+      <div className="card space-y-2.5 p-3 print:hidden sm:flex sm:items-center sm:justify-between sm:space-y-0">
+        <div className="tab-bar pb-0">
           <button
             type="button"
             onClick={() => setSubTab("plans")}
-            className={subTab === "plans" ? "btn h-9 inline-flex items-center gap-1.5 px-3 text-xs" : "btn-ghost h-9 inline-flex items-center gap-1.5 px-3 text-xs"}
+            className={subTab === "plans" ? "btn btn-sm shrink-0 whitespace-nowrap" : "btn-ghost btn-sm shrink-0 whitespace-nowrap"}
           >
-            <FileCheck2 className="h-4 w-4" aria-hidden="true" />
-            {tx("स्वीकृत योजना", "Approved Plans")} ({filteredPlans.length})
+            <FileCheck2 className="h-3.5 w-3.5" aria-hidden="true" />
+            {tx("स्वीकृत योजना", "Approved Plans")} ({fmtNum(filteredPlans.length)})
           </button>
           <button
             type="button"
             onClick={() => setSubTab("diary")}
-            className={subTab === "diary" ? "btn h-9 inline-flex items-center gap-1.5 px-3 text-xs" : "btn-ghost h-9 inline-flex items-center gap-1.5 px-3 text-xs"}
+            className={subTab === "diary" ? "btn btn-sm shrink-0 whitespace-nowrap" : "btn-ghost btn-sm shrink-0 whitespace-nowrap"}
           >
-            <BookOpen className="h-4 w-4" aria-hidden="true" />
-            {tx("डायरी प्रतिवेदन", "Diary Report")} ({filteredDiaries.length})
+            <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+            {tx("डायरी प्रतिवेदन", "Diary Report")} ({fmtNum(filteredDiaries.length)})
           </button>
           <button
             type="button"
             onClick={() => setSubTab("activities")}
-            className={subTab === "activities" ? "btn h-9 inline-flex items-center gap-1.5 px-3 text-xs" : "btn-ghost h-9 inline-flex items-center gap-1.5 px-3 text-xs"}
+            className={subTab === "activities" ? "btn btn-sm shrink-0 whitespace-nowrap" : "btn-ghost btn-sm shrink-0 whitespace-nowrap"}
           >
-            <Activity className="h-4 w-4" aria-hidden="true" />
-            {tx("अन्य गतिविधि", "Other Activities")} ({filteredActivities.length})
+            <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+            {tx("अन्य गतिविधि", "Other Activities")} ({fmtNum(filteredActivities.length)})
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {isAdminOrHod && (
-            <select className="field h-9 w-52 text-xs" value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
-              <option value="">{tx("सबै शिक्षक", "All Teachers")}</option>
-              {teachers.map((t) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </select>
-          )}
-          {subTab === "plans" && (
-            <select
-              className="field h-9 w-40 text-xs"
-              value={planStatusFilter}
-              onChange={(e) => setPlanStatusFilter(e.target.value as "approved" | "submitted" | "all")}
-            >
-              <option value="approved">{tx("स्वीकृत मात्र", "Approved only")}</option>
-              <option value="submitted">{tx("पेश गरिएका", "Submitted")}</option>
-              <option value="all">{tx("सबै स्थिति", "All statuses")}</option>
-            </select>
-          )}
-        </div>
-      </div>
-
-      {loading && <p className="text-sm text-slate-500 dark:text-slate-400">{tx("प्रतिवेदन लोड हुँदैछ…", "Loading report…")}</p>}
-
-      {/* Tab 1: Approved Plans Report */}
-      {subTab === "plans" && !loading && (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
-          {filteredPlans.length === 0 ? (
-            <p className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
-              {tx("यो फिल्टरमा कुनै योजना भेटिएन।", "No plans found for this filter.")}
-            </p>
-          ) : (
-            <table className="tbl text-sm">
-              <thead>
-                <tr>
-                  <th>{tx("प्रकार", "Type")}</th>
-                  <th>{tx("शिक्षक", "Teacher")}</th>
-                  <th>{tx("कक्षा-विषय", "Class-Subject")}</th>
-                  <th>{tx("शीर्षक", "Title")}</th>
-                  <th>{tx("अवधि / मिति", "Duration / Date")}</th>
-                  <th className="text-right">LH</th>
-                  <th>{tx("स्थिति", "Status")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredPlans.map((p) => (
-                  <tr key={`${p.kind}-${p.id}`}>
-                    <td>
-                      <span className="rounded bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
-                        {kindLabel(p.kind)}
-                      </span>
-                    </td>
-                    <td className="font-medium">{teacherName(p.teacherId)}</td>
-                    <td className="text-xs text-slate-600 dark:text-slate-300">{csMap.get(p.classSubjectId)?.label ?? "—"}</td>
-                    <td className="font-semibold text-slate-900 dark:text-slate-100">{p.title}</td>
-                    <td className="num whitespace-nowrap text-xs">{p.dateLabel}</td>
-                    <td className="num text-right font-semibold">{p.lh || "—"}</td>
-                    <td><PlanStatusBadge status={p.status} /></td>
-                  </tr>
+        {(isAdminOrHod || subTab === "plans") && (
+          <div className="flex flex-wrap items-center gap-2">
+            {isAdminOrHod && (
+              <select className="field w-full sm:w-48" value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
+                <option value="">{tx("सबै शिक्षक", "All Teachers")}</option>
+                {teachers.map((t) => (
+                  <option key={t.id} value={t.id}>{t.name}</option>
                 ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      )}
-
-      {/* Tab 2: Diary Report */}
-      {subTab === "diary" && !loading && (
-        <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <div className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-700 dark:bg-slate-900">
-              <p className="text-xs text-slate-500 dark:text-slate-400">{tx("कुल डायरी प्रविष्टि", "Total Diary Entries")}</p>
-              <p className="mt-1 text-xl font-bold text-indigo-700 num dark:text-indigo-300">{filteredDiaries.length}</p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-700 dark:bg-slate-900">
-              <p className="text-xs text-slate-500 dark:text-slate-400">{tx("कुल पढाएको LH", "Total Taught LH")}</p>
-              <p className="mt-1 text-xl font-bold text-emerald-700 num dark:text-emerald-300">
-                {filteredDiaries.reduce((s, d) => s + (Number(d.lh) || 0), 0)}
-              </p>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
-            {filteredDiaries.length === 0 ? (
-              <p className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
-                {tx("कुनै डायरी प्रविष्टि भेटिएन।", "No diary entries found.")}
-              </p>
-            ) : (
-              <table className="tbl text-sm">
-                <thead>
-                  <tr>
-                    <th>{tx("मिति", "Date")}</th>
-                    <th>{tx("शिक्षक", "Teacher")}</th>
-                    <th>{tx("कक्षा-विषय", "Class-Subject")}</th>
-                    <th>{tx("पढाएको विषयवस्तु", "Topic Taught")}</th>
-                    <th className="text-right">LH</th>
-                    <th className="text-right">{tx("उपस्थिति", "Attendance")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredDiaries.map((d) => (
-                    <tr key={d.id}>
-                      <td className="num whitespace-nowrap text-xs">{displayDate(d.entry_date, datePref)}</td>
-                      <td className="font-medium">{teacherName(d.teacher_user_id)}</td>
-                      <td className="text-xs text-slate-600 dark:text-slate-300">{csMap.get(d.class_subject_id)?.label ?? "—"}</td>
-                      <td className="max-w-sm whitespace-pre-wrap text-xs">{d.topic_taught || "—"}</td>
-                      <td className="num text-right font-semibold">{d.lh}</td>
-                      <td className="num text-right text-xs">
-                        {d.students_present != null ? `${d.students_present}/${d.students_total ?? "?"}` : "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              </select>
+            )}
+            {subTab === "plans" && (
+              <select
+                className="field w-full sm:w-40"
+                value={planStatusFilter}
+                onChange={(e) => setPlanStatusFilter(e.target.value as "approved" | "submitted" | "all")}
+              >
+                <option value="approved">{tx("स्वीकृत मात्र", "Approved only")}</option>
+                <option value="submitted">{tx("पेश गरिएका", "Submitted")}</option>
+                <option value="all">{tx("सबै स्थिति", "All statuses")}</option>
+              </select>
             )}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
-      {/* Tab 3: Other Activities Report */}
-      {subTab === "activities" && !loading && (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
-          {filteredActivities.length === 0 ? (
-            <p className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
-              {tx("कुनै अन्य गतिविधि भेटिएन।", "No other activities found.")}
-            </p>
-          ) : (
-            <table className="tbl text-sm">
-              <thead>
-                <tr>
-                  <th>{tx("मिति", "Date")}</th>
-                  <th>{tx("शिक्षक", "Teacher")}</th>
-                  <th>{tx("प्रकार", "Category")}</th>
-                  <th>{tx("शीर्षक", "Title")}</th>
-                  <th>{tx("विवरण", "Details")}</th>
-                  <th>{tx("परिमाण / स्थिति", "Qty / Status")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredActivities.map((a) => (
-                  <tr key={a.id}>
-                    <td className="num whitespace-nowrap text-xs">{displayDate(a.date, datePref)}</td>
-                    <td className="font-medium">{teacherName(a.teacherId)}</td>
-                    <td>
-                      <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                        {sourceLabel(a.source)}
-                      </span>
-                    </td>
-                    <td className="font-semibold text-slate-900 dark:text-slate-100">{a.title}</td>
-                    <td className="max-w-sm text-xs text-slate-600 dark:text-slate-300">{a.detail}</td>
-                    <td className="text-xs font-semibold">{a.statusOrQty}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      {loading && <div className="card text-xs sm:text-sm text-slate-500">{tx("प्रतिवेदन लोड हुँदैछ…", "Loading report…")}</div>}
+
+      {/* Unified Official Report Sheet (Screen + Print) */}
+      {!loading && (
+        <article
+          className={`print-sheet report-sheet rounded-2xl border border-slate-200 border-t-4 border-t-indigo-600 bg-white p-3.5 text-slate-900 shadow-sm sm:p-6 print:rounded-none print:border-0 print:p-0 print:shadow-none ${isNe ? "report-ne" : "report-en"}`}
+          data-lang={lang}
+        >
+          <ReportLetterhead
+            campusName={campusName || tx("क्याम्पसको नाम", "Campus Name")}
+            campusAddress={campusAddress || undefined}
+            campusPhone={org?.phone || undefined}
+            campusEmail={org?.email || undefined}
+            campusWebsite={org?.website || undefined}
+            campusLogo={org?.logo_url || undefined}
+            title={reportTitle}
+          />
+
+          {/* Top Meta Strip showing Teacher Name cleanly */}
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-1.5 text-xs font-semibold sm:text-sm print:border-0 print:bg-transparent print:px-0">
+            <div>
+              <span className="text-slate-500">{tx("शिक्षक:", "Teacher:")}</span>{" "}
+              <span className="text-slate-900">{headerTeacherLabel}</span>
+            </div>
+            <div>
+              <span className="text-slate-500">{tx("कुल अभिलेख:", "Total Records:")}</span>{" "}
+              <span className="num text-slate-900">
+                {fmtNum(subTab === "plans" ? filteredPlans.length : subTab === "diary" ? filteredDiaries.length : filteredActivities.length)}
+              </span>
+            </div>
+          </div>
+
+          {/* Tab 1: Approved Plans Report */}
+          {subTab === "plans" && (
+            <div className="overflow-x-auto">
+              {filteredPlans.length === 0 ? (
+                <p className="py-8 text-center text-xs sm:text-sm text-slate-500">
+                  {tx("यो फिल्टरमा कुनै योजना भेटिएन।", "No plans found for this filter.")}
+                </p>
+              ) : (
+                <table className={`report-tbl ${isNe ? "text-[14px]" : "text-xs"}`}>
+                  <thead>
+                    <tr>
+                      <th className="px-2 py-1.5 text-left">{tx("प्रकार", "Type")}</th>
+                      {showTeacherCol && <th className="px-2 py-1.5 text-left">{tx("शिक्षक", "Teacher")}</th>}
+                      <th className="px-2 py-1.5 text-left">{tx("कक्षा-विषय", "Class-Subject")}</th>
+                      <th className="px-2 py-1.5 text-left">{tx("शीर्षक", "Title")}</th>
+                      <th className="px-2 py-1.5 text-left whitespace-nowrap">{tx("अवधि / मिति", "Date")}</th>
+                      <th className="px-2 py-1.5 text-center">LH</th>
+                      <th className="px-2 py-1.5 text-center">{tx("स्थिति", "Status")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredPlans.map((p) => (
+                      <tr key={`${p.kind}-${p.id}`} className="odd:bg-white even:bg-slate-50/50">
+                        <td className="px-2 py-1.5 whitespace-nowrap font-medium">{kindLabel(p.kind)}</td>
+                        {showTeacherCol && <td className="px-2 py-1.5 font-medium">{teacherName(p.teacherId)}</td>}
+                        <td className="px-2 py-1.5">{csMap.get(p.classSubjectId)?.label ?? "—"}</td>
+                        <td className="px-2 py-1.5 font-semibold">{p.title}</td>
+                        <td className="px-2 py-1.5 num whitespace-nowrap">{p.dateLabel}</td>
+                        <td className="px-2 py-1.5 num text-center font-semibold">{p.lh ? fmtNum(p.lh) : "—"}</td>
+                        <td className="px-2 py-1.5 text-center"><PlanStatusBadge status={p.status} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
           )}
-        </div>
+
+          {/* Tab 2: Diary Report */}
+          {subTab === "diary" && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-2.5 sm:max-w-md">
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">
+                  <p className="text-[11px] text-slate-500">{tx("कुल डायरी प्रविष्टि", "Total Diary Entries")}</p>
+                  <p className="text-base font-bold text-indigo-700 num sm:text-lg">{fmtNum(filteredDiaries.length)}</p>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">
+                  <p className="text-[11px] text-slate-500">{tx("कुल पढाएको LH", "Total Taught LH")}</p>
+                  <p className="text-base font-bold text-emerald-700 num sm:text-lg">
+                    {fmtNum(filteredDiaries.reduce((s, d) => s + (Number(d.lh) || 0), 0))}
+                  </p>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                {filteredDiaries.length === 0 ? (
+                  <p className="py-8 text-center text-xs sm:text-sm text-slate-500">
+                    {tx("कुनै डायरी प्रविष्टि भेटिएन।", "No diary entries found.")}
+                  </p>
+                ) : (
+                  <table className={`report-tbl ${isNe ? "text-[14px]" : "text-xs"}`}>
+                    <thead>
+                      <tr>
+                        <th className="px-2 py-1.5 text-left whitespace-nowrap">{tx("मिति", "Date")}</th>
+                        {showTeacherCol && <th className="px-2 py-1.5 text-left">{tx("शिक्षक", "Teacher")}</th>}
+                        <th className="px-2 py-1.5 text-left">{tx("कक्षा-विषय", "Class-Subject")}</th>
+                        <th className="px-2 py-1.5 text-left">{tx("पढाएको विषयवस्तु", "Topic Taught")}</th>
+                        <th className="px-2 py-1.5 text-center">LH</th>
+                        <th className="px-2 py-1.5 text-center">{tx("उपस्थिति", "Attendance")}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredDiaries.map((d) => (
+                        <tr key={d.id} className="odd:bg-white even:bg-slate-50/50">
+                          <td className="px-2 py-1.5 num whitespace-nowrap">{displayDate(d.entry_date, datePref)}</td>
+                          {showTeacherCol && <td className="px-2 py-1.5 font-medium">{teacherName(d.teacher_user_id)}</td>}
+                          <td className="px-2 py-1.5">{csMap.get(d.class_subject_id)?.label ?? "—"}</td>
+                          <td className="px-2 py-1.5 whitespace-pre-wrap">{d.topic_taught || "—"}</td>
+                          <td className="px-2 py-1.5 num text-center font-semibold">{fmtNum(d.lh)}</td>
+                          <td className="px-2 py-1.5 num text-center">
+                            {d.students_present != null ? fmtNum(`${d.students_present}/${d.students_total ?? "?"}`) : "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Tab 3: Other Activities Report */}
+          {subTab === "activities" && (
+            <div className="overflow-x-auto">
+              {filteredActivities.length === 0 ? (
+                <p className="py-8 text-center text-xs sm:text-sm text-slate-500">
+                  {tx("कुनै अन्य गतिविधि भेटिएन।", "No other activities found.")}
+                </p>
+              ) : (
+                <table className={`report-tbl ${isNe ? "text-[14px]" : "text-xs"}`}>
+                  <thead>
+                    <tr>
+                      <th className="px-2 py-1.5 text-left whitespace-nowrap">{tx("मिति", "Date")}</th>
+                      {showTeacherCol && <th className="px-2 py-1.5 text-left">{tx("शिक्षक", "Teacher")}</th>}
+                      <th className="px-2 py-1.5 text-left">{tx("प्रकार", "Category")}</th>
+                      <th className="px-2 py-1.5 text-left">{tx("शीर्षक", "Title")}</th>
+                      <th className="px-2 py-1.5 text-left">{tx("विवरण", "Details")}</th>
+                      <th className="px-2 py-1.5 text-center whitespace-nowrap">{tx("परिमाण / स्थिति", "Qty / Status")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredActivities.map((a) => (
+                      <tr key={a.id} className="odd:bg-white even:bg-slate-50/50">
+                        <td className="px-2 py-1.5 num whitespace-nowrap">{displayDate(a.date, datePref)}</td>
+                        {showTeacherCol && <td className="px-2 py-1.5 font-medium">{teacherName(a.teacherId)}</td>}
+                        <td className="px-2 py-1.5 whitespace-nowrap">{sourceLabel(a.source)}</td>
+                        <td className="px-2 py-1.5 font-semibold">{a.title}</td>
+                        <td className="px-2 py-1.5">{a.detail}</td>
+                        <td className="px-2 py-1.5 text-center font-semibold">{fmtNum(a.statusOrQty)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          )}
+
+          <ReportSignatures
+            signatures={[
+              { role: tx("पेश गर्ने", "Submitted by"), name: effectiveTeacher ? headerTeacherLabel : "" },
+              { role: tx("जाँच गर्ने (विभागीय प्रमुख)", "Checked by"), name: "" },
+              { role: tx("स्वीकृत गर्ने (क्याम्पस प्रमुख)", "Approved by"), name: org?.head_name || "" },
+            ]}
+          />
+        </article>
       )}
     </div>
   );

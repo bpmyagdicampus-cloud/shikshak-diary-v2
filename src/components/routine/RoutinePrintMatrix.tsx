@@ -1,6 +1,7 @@
 import { Fragment, useMemo } from "react";
 import { useT } from "../../lib/i18n";
 import type { DailyRoutine, RoutineEntry, RoutineRow, RoutineSlot } from "../../hooks/useDailyRoutines";
+import { ReportLetterhead, useReportOrg } from "../reports/ReportLetterhead";
 
 interface Props {
   routine: DailyRoutine;
@@ -23,7 +24,8 @@ export default function RoutinePrintMatrix({
   editable = false,
   onEditCell,
 }: Props) {
-  const { tx } = useT();
+  const { tx, pick } = useT();
+  const org = useReportOrg();
 
   const visibleRows = useMemo(() => {
     if (!yearFilter) return rows;
@@ -62,23 +64,18 @@ export default function RoutinePrintMatrix({
   ];
 
   return (
-    <div className="routine-print-sheet rounded-xl border border-slate-300 bg-white p-4 text-slate-900 shadow-sm dark:border-slate-700 dark:bg-white dark:text-slate-900 sm:p-6 print:rounded-none print:border-0 print:p-0 print:shadow-none">
-      {/* Official Header */}
-      <div className="mb-3 text-center">
-        {campusName && <div className="text-xs font-medium tracking-wide text-slate-600">{campusName}</div>}
-        {routine.faculty_label && (
-          <div className="text-sm font-bold text-slate-900">{routine.faculty_label}</div>
-        )}
-        <div className="text-base font-bold text-slate-900 sm:text-lg">
-          {routine.title}
-          {routine.academic_year_label ? ` ${routine.academic_year_label}` : ""}
-        </div>
-        {yearFilter && (
-          <div className="mt-0.5 text-xs font-semibold text-indigo-700 print:text-slate-800">
-            {tx(`कक्षा: ${yearFilter}`, `Class / Year: ${yearFilter}`)}
-          </div>
-        )}
-      </div>
+    <div className="print-sheet report-sheet routine-print-sheet rounded-xl border border-slate-300 border-t-4 border-t-indigo-600 bg-white p-4 text-slate-900 shadow-sm dark:border-slate-700 dark:bg-white dark:text-slate-900 sm:p-6 print:rounded-none print:border-0 print:p-0 print:shadow-none">
+      {/* Official Letterhead (exact Monthly Report format with logo) */}
+      <ReportLetterhead
+        campusName={org ? pick(org.name, org.name_en) : campusName}
+        campusAddress={org ? pick(org.address ?? "", org.address_en) || undefined : undefined}
+        campusPhone={org?.phone ?? undefined}
+        campusEmail={org?.email ?? undefined}
+        campusWebsite={org?.website ?? undefined}
+        campusLogo={org?.logo_url ?? undefined}
+        title={`${routine.title}${routine.academic_year_label ? ` ${routine.academic_year_label}` : ""}`}
+        metaLine={[routine.faculty_label, yearFilter ? tx(`कक्षा: ${yearFilter}`, `Class / Year: ${yearFilter}`) : ""].filter(Boolean).join(" · ") || undefined}
+      />
 
       {/* Main Routine Matrix Table */}
       <div className="overflow-x-auto">

@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { Plus, Printer, Download, Save, X } from "lucide-react";
+import { Plus, Printer, FileText, FileSpreadsheet, Save, X } from "lucide-react";
 import { useT } from "../../lib/i18n";
 import { useAuth } from "../../lib/auth";
 import { useAuthStore } from "../../lib/store";
 import { supabase } from "../../lib/supabase";
 import { displayDate } from "../../lib/dates";
 import { todayIso } from "../../lib/calendarDays";
-import { downloadCsv, printOrPdf, type ExportTable } from "../../lib/exporters";
+import { downloadWord, downloadExcel, printOrPdf, type ExportTable } from "../../lib/exporters";
+import { useReportOrg } from "../reports/ReportLetterhead";
 import { logAudit } from "../../lib/audit";
 import { toggleRecordActive } from "../../lib/recordCrud";
 import RecordActionsBar from "../common/RecordActionsBar";
@@ -32,7 +33,8 @@ const MATERIAL_KEYS = [
 ];
 
 export default function SupervisionPanel({ departments }: { departments: DeptOption[] }) {
-  const { tx, pick } = useT();
+  const { tx, lang, pick } = useT();
+  const org = useReportOrg();
   const { can } = useAuth();
   const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
   const campusName = useAuthStore((s) => s.campuses.find((c) => c.id === s.currentCampusId)?.name ?? "");
@@ -178,10 +180,21 @@ export default function SupervisionPanel({ departments }: { departments: DeptOpt
 
   const exportTable = (): ExportTable => ({
     title: tx("विभागीय कक्षा सुपरिवेक्षण प्रतिवेदन", "Department Classroom Supervision Report"),
-    campus: campusName,
+    campus: org ? pick(org.name, org.name_en) : campusName,
+    campusAddress: org ? pick(org.address ?? "", org.address_en) : "",
+    campusPhone: org?.phone ?? undefined,
+    campusEmail: org?.email ?? undefined,
+    campusWebsite: org?.website ?? undefined,
+    campusLogo: org?.logo_url ?? undefined,
+    lang,
     meta: [[tx("कुल अवलोकन", "Total observations"), String(sup.logs.length)]],
     headers: [tx("मिति", "Date"), tx("विभाग", "Department"), tx("शिक्षक", "Teacher"), tx("कक्षा / विषय", "Class / Subject"), tx("विषयवस्तु", "Topic"), tx("रेटिङ", "Rating"), tx("सुझाव", "Suggestions")],
     rows: sup.logs.map((l) => [displayDate(l.observedDate, datePref), deptLabel(l.departmentId), l.teacherName, `${l.className} ${l.subjectName}`.trim(), l.topic, l.overallRating ?? "—", l.suggestions]),
+    signatures: [
+      { role: tx("सुपरिवेक्षक", "Supervisor"), name: "" },
+      { role: tx("विभागीय प्रमुख", "Department Head"), name: "" },
+      { role: tx("क्याम्पस प्रमुख", "Campus Chief"), name: org?.head_name ?? "" },
+    ],
   });
 
   if (!canManage) {
@@ -197,8 +210,9 @@ export default function SupervisionPanel({ departments }: { departments: DeptOpt
         </div>
         {subTab === "obs" && (
           <div className="flex gap-2">
-            <button type="button" className="btn-ghost text-xs" disabled={!sup.logs.length} onClick={() => downloadCsv(exportTable(), "supervision-report")}><Download className="h-3.5 w-3.5" aria-hidden="true" /> CSV</button>
-            <button type="button" className="btn-ghost text-xs" disabled={!sup.logs.length} onClick={() => printOrPdf(exportTable())}><Printer className="h-3.5 w-3.5" aria-hidden="true" /> {tx("छाप्नुहोस्", "Print")}</button>
+            <button type="button" className="btn-ghost btn-sm whitespace-nowrap" disabled={!sup.logs.length} onClick={() => downloadWord(exportTable(), "supervision-report")}><FileText className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" /> MS Word</button>
+            <button type="button" className="btn-ghost btn-sm whitespace-nowrap" disabled={!sup.logs.length} onClick={() => downloadExcel(exportTable(), "supervision-report")}><FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" /> Excel</button>
+            <button type="button" className="btn btn-sm whitespace-nowrap" disabled={!sup.logs.length} onClick={() => printOrPdf(exportTable())}><Printer className="h-3.5 w-3.5" aria-hidden="true" /> {tx("प्रिन्ट / PDF", "Print / PDF")}</button>
           </div>
         )}
       </div>

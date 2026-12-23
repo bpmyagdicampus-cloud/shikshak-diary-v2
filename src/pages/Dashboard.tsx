@@ -214,7 +214,7 @@ export default function Dashboard() {
   };
 
   return (
-    <div className="space-y-6 sm:space-y-8">
+    <div className="space-y-3 sm:space-y-4">
       <CampusCard
         info={campus}
         userName={fullUserName}

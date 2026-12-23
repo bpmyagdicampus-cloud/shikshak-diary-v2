@@ -3,7 +3,7 @@ import { NavLink, useLocation, useNavigate, useOutlet } from "react-router-dom";
 import {
   Home, NotebookPen, CalendarRange, Users, GraduationCap, ClipboardList, BarChart3, ShieldCheck,
   Settings, Building2, School, BookMarked, CalendarDays, Layers, Menu, X, Search,
-  ChevronDown, Sun, Moon, Bell, FileText, StickyNote, Eye, CheckSquare, Activity, LogOut, User, KeyRound,
+  ChevronDown, ChevronRight, Sun, Moon, Bell, FileText, StickyNote, Eye, CheckSquare, Activity, LogOut, User, KeyRound, UserPlus, BookOpen, ArrowUpRight, Award, Hash, ListChecks,
 } from "lucide-react";
 import { useAuth } from "../lib/auth";
 import { useT } from "../lib/i18n";
@@ -28,11 +28,11 @@ import { clearAllDrafts } from "../hooks/useDraft";
  */
 
 type IconType = typeof Home;
-interface Leaf { to: string; ne: string; en: string; icon: IconType; show: boolean }
+interface Leaf { to: string; ne: string; en: string; icon: IconType; show: boolean; children?: Leaf[] }
 interface MenuItem { key: string; ne: string; en: string; icon: IconType; show: boolean; to?: string; children?: Leaf[] }
 
 /** English मेनु: प्रत्येक शब्दको पहिलो अक्षर ठूलो (Title Case) */
-export const titleCase = (s: string) => s.replace(/\b([a-z])/g, (m) => m.toUpperCase());
+export const titleCase = (s: string) => s.replace(/(^|\s)([a-z])/g, (_, p1, p2) => `${p1}${p2.toUpperCase()}`);
 
 const MAX_TABS = 12;
 const pathOf = (to: string) => to.split("?")[0];
@@ -82,7 +82,19 @@ export default function Shell() {
     {
       key: "students", ne: "विद्यार्थी र SQC", en: "Students & SQC", icon: Users, show: can.student || can.teacher || can.deptHead || can.campusAdmin || can.superAdmin,
       children: [
-        { to: "/students", ne: "विद्यार्थी सूची", en: "Students", icon: Users, show: can.campusAdmin || can.deptHead },
+        { to: "/students?tab=add", ne: "नयाँ विद्यार्थी थप्नुहोस्", en: "Add student", icon: UserPlus, show: can.campusAdmin || can.deptHead },
+        { to: "/students?tab=list", ne: "विद्यार्थी खोज / सूची", en: "Search / list students", icon: Search, show: can.campusAdmin || can.deptHead },
+        {
+          to: "/students?tab=subjects", ne: "विद्यार्थीलाई असाइन", en: "Assign to students", icon: ListChecks, show: can.campusAdmin || can.deptHead,
+          children: [
+            { to: "/students?tab=assign-roll", ne: "सेक्सन / रोल नं असाइन", en: "Assign section / roll number", icon: Hash, show: can.campusAdmin || can.deptHead },
+            { to: "/students?tab=subjects", ne: "Major / वैकल्पिक विषय असाइन", en: "Assign major / optional subject", icon: BookOpen, show: can.campusAdmin || can.deptHead },
+            { to: "/students?tab=assign-reg", ne: "रजिस्ट्रेसन / सिम्बोल नं असाइन", en: "Assign registration / symbol no", icon: Award, show: can.campusAdmin || can.deptHead },
+          ],
+        },
+        { to: "/students?tab=upgrade", ne: "कक्षा Upgrade", en: "Upgrade class", icon: ArrowUpRight, show: can.campusAdmin || can.deptHead },
+        { to: "/students?tab=evaluation", ne: "मूल्याङ्कन योजना", en: "Evaluation scheme", icon: Award, show: can.teacher || can.deptHead || can.campusAdmin },
+        { to: "/students?tab=report", ne: "विद्यार्थी रिपोर्ट", en: "Student report", icon: BarChart3, show: can.teacher || can.deptHead || can.campusAdmin },
         { to: "/records?tab=assessment", ne: "विद्यार्थी मूल्याङ्कन", en: "Student assessment", icon: ClipboardList, show: can.teacher || can.deptHead || can.campusAdmin },
         { to: "/sqc", ne: "SQC गुणस्तर नियन्त्रण", en: "SQC quality control", icon: CheckSquare, show: true },
       ],
@@ -90,7 +102,14 @@ export default function Shell() {
     {
       key: "growth", ne: "शिक्षक विकास", en: "Teacher growth", icon: Activity, show: can.teacher || can.deptHead || can.campusAdmin,
       children: [
-        { to: "/growth/portfolio", ne: "प्राज्ञिक विकास (CPD) र मूल्याङ्कन", en: "CPD & teacher evaluation", icon: GraduationCap, show: true },
+        {
+          to: "/growth/portfolio?tab=cpd", ne: "प्राज्ञिक विकास (CPD) र मूल्याङ्कन", en: "CPD & teacher evaluation", icon: GraduationCap, show: true,
+          children: [
+            { to: "/growth/portfolio?tab=cpd", ne: "तालिम, रिसर्च र प्रकाशन", en: "CPD & publications", icon: Award, show: true },
+            { to: "/growth/portfolio?tab=self-eval", ne: "वार्षिक स्व-मूल्याङ्कन", en: "Annual self evaluation", icon: ClipboardList, show: true },
+            { to: "/growth/portfolio?tab=eval-360", ne: "३६०° मूल्याङ्कन", en: "360° evaluation", icon: BarChart3, show: true },
+          ],
+        },
         { to: "/records?tab=research", ne: "अनुसन्धान र क्रियाकलाप", en: "Research & activities", icon: Activity, show: true },
         { to: "/records?tab=peer", ne: "सहकर्मी अवलोकन", en: "Peer observation", icon: Eye, show: true },
         { to: "/records?tab=notes", ne: "नोट र रिमाइन्डर", en: "Notes & reminders", icon: StickyNote, show: true },
@@ -101,7 +120,14 @@ export default function Shell() {
       children: [
         { to: "/department/academic-calendar", ne: "शैक्षिक कार्यतालिका", en: "Academic calendar", icon: CalendarDays, show: true },
         { to: "/records?tab=leave", ne: "बिदा व्यवस्थापन", en: "Leave requests", icon: CalendarDays, show: true },
-        { to: "/department/quality", ne: "प्रशासनिक तथा गुणस्तर (QAA)", en: "Admin & quality (QAA)", icon: ShieldCheck, show: true },
+        {
+          to: "/department/quality?tab=admin", ne: "विभागीय प्रशासन तथा गुणस्तर", en: "Department admin & quality", icon: ShieldCheck, show: true,
+          children: [
+            { to: "/department/quality?tab=admin", ne: "प्रशासन तथा गुणस्तर", en: "Admin", icon: ShieldCheck, show: true },
+            { to: "/department/quality?tab=budget", ne: "बजेट र खर्च", en: "Budget", icon: ClipboardList, show: true },
+            { to: "/department/quality?tab=supervision", ne: "सुपरिवेक्षण र समीक्षा", en: "Supervision", icon: Eye, show: true },
+          ],
+        },
       ],
     },
     {
@@ -132,7 +158,11 @@ export default function Shell() {
 
   const visible = menus.filter((m) => m.show && (m.to || (m.children ?? []).some((c) => c.show)));
   const label = (i: { ne: string; en: string }) => (lang === "ne" ? i.ne : titleCase(i.en));
-  const allLeaves: Leaf[] = visible.flatMap((m) => (m.to ? [{ to: m.to, ne: m.ne, en: m.en, icon: m.icon, show: true }] : (m.children ?? []).filter((c) => c.show)));
+  const allLeaves: Leaf[] = visible.flatMap((m) =>
+    m.to
+      ? [{ to: m.to, ne: m.ne, en: m.en, icon: m.icon, show: true }]
+      : (m.children ?? []).filter((c) => c.show).flatMap((c) => (c.children ? [c, ...c.children.filter((g) => g.show)] : [c])),
+  );
 
   const leafFor = (key: string): Leaf | undefined =>
     allLeaves.find((l) => l.to === key) ?? allLeaves.find((l) => pathOf(l.to) === pathOf(key));
@@ -217,7 +247,7 @@ export default function Shell() {
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <header ref={headerRef} className="sticky top-0 z-40 w-full border-b border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 print:hidden">
+      <header ref={headerRef} className="app-header sticky top-0 z-40 w-full border-b border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 print:hidden">
         <div className="flex h-14 w-full items-center gap-1.5 px-2.5 sm:h-16 sm:gap-3 sm:px-6">
           <button type="button" className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 lg:hidden dark:text-slate-300 dark:hover:bg-slate-800" onClick={() => setDrawerOpen(true)} aria-label={tx("मेनु खोल्नुहोस्", "Open menu")}>
             <Menu className="h-5 w-5" aria-hidden="true" />
@@ -285,12 +315,29 @@ export default function Shell() {
                   </button>
                   {openMenu === m.key && (
                     <div role="menu" className="absolute left-0 top-full z-50 w-72 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-                      {(m.children ?? []).filter((c) => c.show).map((c) => (
-                        <NavLink key={c.to} to={c.to} role="menuitem" onMouseEnter={() => prefetchRoute(pathOf(c.to))} onClick={() => setOpenMenu(null)}
-                          className={() => `flex items-center gap-2.5 rounded-lg border px-2.5 py-2 text-[12.5px] transition-colors ${isLeafActive(c.to) ? "border-indigo-300 bg-indigo-50/90 font-semibold text-indigo-700 dark:border-indigo-600/70 dark:bg-indigo-950/80 dark:text-indigo-200" : "border-transparent text-slate-600 hover:border-slate-200 hover:bg-slate-50 dark:text-slate-300 dark:hover:border-slate-700 dark:hover:bg-slate-800"}`}>
-                          <c.icon className="h-4 w-4 text-indigo-600" aria-hidden="true" />{label(c)}
-                        </NavLink>
-                      ))}
+                      {(m.children ?? []).filter((c) => c.show).map((c) =>
+                        c.children && c.children.some((g) => g.show) ? (
+                          <div key={c.en} className="group/sub relative">
+                            <div className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-[13px] font-medium transition-colors ${c.children.some((g) => isLeafActive(g.to)) ? "border-indigo-300 bg-indigo-50/90 font-semibold text-indigo-700 dark:border-indigo-600/70 dark:bg-indigo-950/80 dark:text-indigo-200" : "border-transparent text-slate-600 hover:border-slate-200 hover:bg-slate-50 dark:text-slate-300 dark:hover:border-slate-700 dark:hover:bg-slate-800"}`}>
+                              <span className="flex items-center gap-2.5"><c.icon className="h-4 w-4 text-indigo-600" aria-hidden="true" />{label(c)}</span>
+                              <ChevronRight className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                            </div>
+                            <div className="invisible absolute left-full top-0 z-50 ml-1 w-72 rounded-xl border border-slate-200 bg-white p-2 opacity-0 shadow-xl transition-all group-hover/sub:visible group-hover/sub:opacity-100 dark:border-slate-700 dark:bg-slate-900">
+                              {c.children.filter((g) => g.show).map((g) => (
+                                <NavLink key={g.to} to={g.to} role="menuitem" onMouseEnter={() => prefetchRoute(pathOf(g.to))} onClick={() => setOpenMenu(null)}
+                                  className={() => `flex items-center gap-2.5 rounded-lg border px-2.5 py-2 text-[13px] font-medium transition-colors ${isLeafActive(g.to) ? "border-indigo-300 bg-indigo-50/90 font-semibold text-indigo-700 dark:border-indigo-600/70 dark:bg-indigo-950/80 dark:text-indigo-200" : "border-transparent text-slate-600 hover:border-slate-200 hover:bg-slate-50 dark:text-slate-300 dark:hover:border-slate-700 dark:hover:bg-slate-800"}`}>
+                                  <g.icon className="h-4 w-4 text-indigo-600" aria-hidden="true" />{label(g)}
+                                </NavLink>
+                              ))}
+                            </div>
+                          </div>
+                        ) : (
+                          <NavLink key={c.to} to={c.to} role="menuitem" onMouseEnter={() => prefetchRoute(pathOf(c.to))} onClick={() => setOpenMenu(null)}
+                            className={() => `flex items-center gap-2.5 rounded-lg border px-2.5 py-2 text-[13px] font-medium transition-colors ${isLeafActive(c.to) ? "border-indigo-300 bg-indigo-50/90 font-semibold text-indigo-700 dark:border-indigo-600/70 dark:bg-indigo-950/80 dark:text-indigo-200" : "border-transparent text-slate-600 hover:border-slate-200 hover:bg-slate-50 dark:text-slate-300 dark:hover:border-slate-700 dark:hover:bg-slate-800"}`}>
+                            <c.icon className="h-4 w-4 text-indigo-600" aria-hidden="true" />{label(c)}
+                          </NavLink>
+                        ),
+                      )}
                     </div>
                   )}
                 </div>
@@ -306,7 +353,7 @@ export default function Shell() {
             const leaf = leafFor(k);
             const TabIcon = leaf?.icon;
             return (
-              <div key={k} className={`group flex shrink-0 items-center gap-1.5 rounded-t-lg border border-b-0 px-3 py-1.5 text-xs sm:text-[13px] transition-colors ${active ? "border-slate-200 bg-white font-semibold text-indigo-700 shadow-xs dark:border-slate-700 dark:bg-slate-950 dark:text-indigo-200" : "border-transparent text-slate-600 hover:bg-white/70 dark:text-slate-300 dark:hover:bg-slate-800"}`}>
+              <div key={k} className={`group flex shrink-0 items-center gap-1.5 rounded-t-lg border border-b-0 px-3 py-1.5 text-xs sm:text-[13px] transition-colors ${active ? "border-slate-200 bg-white font-semibold text-indigo-700 shadow-sm dark:border-slate-700 dark:bg-slate-950 dark:text-indigo-200" : "border-transparent text-slate-600 hover:bg-white/70 dark:text-slate-300 dark:hover:bg-slate-800"}`}>
                 <button type="button" role="tab" aria-selected={active} onClick={() => navigate(k)} className="inline-flex max-w-[13rem] items-center gap-1.5 truncate">
                   {TabIcon && <TabIcon className={`h-3.5 w-3.5 shrink-0 ${active ? "text-indigo-600 dark:text-indigo-300" : "text-slate-400"}`} aria-hidden="true" />}
                   <span className="truncate">{titleFor(k)}</span>
@@ -449,23 +496,51 @@ export default function Shell() {
                     </button>
                     {expanded === m.key && (
                       <div className="ml-5 mt-0.5 space-y-0.5 border-l-2 border-indigo-100 pl-2.5 dark:border-slate-700">
-                        {(m.children ?? []).filter((c) => c.show).map((c) => (
-                          <NavLink
-                            key={c.to}
-                            to={c.to}
-                            onClick={() => setDrawerOpen(false)}
-                            className={() =>
-                              `flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] transition-colors ${
-                                isLeafActive(c.to)
-                                  ? "bg-indigo-50 font-semibold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-200"
-                                  : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-                              }`
-                            }
-                          >
-                            <c.icon className="h-3.5 w-3.5 shrink-0 text-indigo-500 dark:text-indigo-400" aria-hidden="true" />
-                            <span className="truncate">{label(c)}</span>
-                          </NavLink>
-                        ))}
+                        {(m.children ?? []).filter((c) => c.show).map((c) =>
+                          c.children && c.children.some((g) => g.show) ? (
+                            <div key={c.en} className="space-y-0.5 py-0.5">
+                              <div className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[12px] font-semibold text-slate-500 dark:text-slate-400">
+                                <c.icon className="h-3.5 w-3.5 shrink-0 text-indigo-500 dark:text-indigo-400" aria-hidden="true" />
+                                <span className="truncate">{label(c)}</span>
+                              </div>
+                              <div className="ml-4 space-y-0.5 border-l border-indigo-100 pl-2 dark:border-slate-700">
+                                {c.children.filter((g) => g.show).map((g) => (
+                                  <NavLink
+                                    key={g.to}
+                                    to={g.to}
+                                    onClick={() => setDrawerOpen(false)}
+                                    className={() =>
+                                      `flex items-center gap-2 rounded-lg px-2 py-1.5 text-[12.5px] transition-colors ${
+                                        isLeafActive(g.to)
+                                          ? "bg-indigo-50 font-semibold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-200"
+                                          : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                                      }`
+                                    }
+                                  >
+                                    <g.icon className="h-3.5 w-3.5 shrink-0 text-indigo-500 dark:text-indigo-400" aria-hidden="true" />
+                                    <span className="truncate">{label(g)}</span>
+                                  </NavLink>
+                                ))}
+                              </div>
+                            </div>
+                          ) : (
+                            <NavLink
+                              key={c.to}
+                              to={c.to}
+                              onClick={() => setDrawerOpen(false)}
+                              className={() =>
+                                `flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] transition-colors ${
+                                  isLeafActive(c.to)
+                                    ? "bg-indigo-50 font-semibold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-200"
+                                    : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                                }`
+                              }
+                            >
+                              <c.icon className="h-3.5 w-3.5 shrink-0 text-indigo-500 dark:text-indigo-400" aria-hidden="true" />
+                              <span className="truncate">{label(c)}</span>
+                            </NavLink>
+                          ),
+                        )}
                       </div>
                     )}
                   </div>

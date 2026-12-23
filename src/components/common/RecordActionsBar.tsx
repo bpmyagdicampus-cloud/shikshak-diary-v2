@@ -13,7 +13,7 @@ export interface RecordActionsProps {
 
 /**
  * Standard reusable action bar for authorized View / Edit / Active-Inactive / Delete.
- * - Desktop (sm+): inline buttons/icons
+ * - Desktop (sm+): crisp uniform inline action buttons
  * - Mobile (< sm): collapsed into right-side ⋮ portal menu (never clipped)
  */
 export default function RecordActionsBar({
@@ -25,9 +25,6 @@ export default function RecordActionsBar({
   compact = false,
 }: RecordActionsProps) {
   const { tx } = useT();
-  const btn = compact
-    ? "inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition hover:bg-slate-100 dark:hover:bg-slate-800"
-    : "btn-ghost text-xs";
 
   const mobileActions: ItemAction[] = [];
   if (onView) mobileActions.push({ label: tx("हेर्नुहोस्", "View"), onClick: onView });
@@ -44,16 +41,16 @@ export default function RecordActionsBar({
 
   return (
     <>
-      {/* Desktop: inline action buttons */}
-      <div className="hidden flex-wrap items-center gap-1 sm:inline-flex">
+      {/* Desktop: crisp uniform inline action buttons */}
+      <div className="hidden flex-nowrap items-center gap-1 sm:inline-flex">
         {onView && (
-          <button type="button" onClick={onView} className={btn} title={tx("हेर्नुहोस्", "View")}>
+          <button type="button" onClick={onView} className="btn-action-view" title={tx("हेर्नुहोस्", "View")}>
             <Eye className="h-3.5 w-3.5" aria-hidden="true" />
             {!compact && tx("हेर्नुहोस्", "View")}
           </button>
         )}
         {onEdit && (
-          <button type="button" onClick={onEdit} className={btn} title={tx("सम्पादन", "Edit")}>
+          <button type="button" onClick={onEdit} className="btn-action-edit" title={tx("सम्पादन", "Edit")}>
             <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
             {!compact && tx("सम्पादन", "Edit")}
           </button>
@@ -62,7 +59,7 @@ export default function RecordActionsBar({
           <button
             type="button"
             onClick={onToggleActive}
-            className={`${btn} ${isActive ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400"}`}
+            className={`btn-action ${isActive ? "border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100" : "border-amber-200 bg-amber-50/70 text-amber-700 hover:bg-amber-100"}`}
             title={isActive ? tx("निष्क्रिय गर्नुहोस्", "Deactivate") : tx("सक्रिय गर्नुहोस्", "Activate")}
           >
             <Power className="h-3.5 w-3.5" aria-hidden="true" />
@@ -73,7 +70,7 @@ export default function RecordActionsBar({
           <button
             type="button"
             onClick={onDelete}
-            className={`${btn} text-rose-700 dark:text-rose-400`}
+            className="btn-action-delete"
             title={tx("मेटाउनुहोस्", "Delete")}
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />

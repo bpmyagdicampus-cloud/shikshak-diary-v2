@@ -5,6 +5,7 @@ import { usePlanSignatories } from "../../hooks/usePlanSignatories";
 import { toast } from "sonner";
 import { Printer, FileSpreadsheet, FileText, Send, Settings2 } from "lucide-react";
 import { useT } from "../../lib/i18n";
+import { ReportLetterhead } from "../reports/ReportLetterhead";
 import { useAuth } from "../../lib/auth";
 import { downloadExcel, downloadWord, type ExportTable } from "../../lib/exporters";
 import { useEvaluation, type SchemePart } from "../../hooks/useEvaluation";
@@ -167,12 +168,16 @@ export default function InternalEvaluation({ csOptions }: Props) {
       {/* प्रिन्ट रिपोर्ट (print मात्र) */}
       {hasScheme && ev.rows.length > 0 && (
         <div className="print-sheet hidden print:block text-black">
-          <header className="mb-3 text-center">
-            <h1 className="text-base font-bold uppercase">{campusName}</h1>
-            {org?.address && <p className="text-[11px]">{org.address}</p>}
-            <h2 className="mt-2 text-sm font-bold underline">{tx("आन्तरिक मूल्याङ्कन प्रतिवेदन", "Internal evaluation report")}</h2>
-            <p className="text-[11px]">{csLabel} · {tx("पूर्णाङ्क", "Full marks")}: {ev.scheme.fullMarks}</p>
-          </header>
+          <ReportLetterhead
+            campusName={campusName}
+            campusAddress={org?.address ?? undefined}
+            campusPhone={org?.phone ?? undefined}
+            campusEmail={org?.email ?? undefined}
+            campusWebsite={org?.website ?? undefined}
+            campusLogo={org?.logo_url ?? undefined}
+            title={tx("आन्तरिक मूल्याङ्कन प्रतिवेदन", "Internal evaluation report")}
+            metaLine={`${csLabel} · ${tx("पूर्णाङ्क", "Full marks")}: ${ev.scheme.fullMarks}`}
+          />
           <table className="w-full border-collapse">
             <thead>
               <tr>

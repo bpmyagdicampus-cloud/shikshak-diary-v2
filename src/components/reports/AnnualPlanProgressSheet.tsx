@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Clock, FileSpreadsheet, Printer, RefreshCw, Table2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, FileSpreadsheet, FileText, Printer, RefreshCw } from "lucide-react";
 import { useT } from "../../lib/i18n";
 import { useAuth } from "../../lib/auth";
-import { downloadCsv, downloadExcel, type ExportTable } from "../../lib/exporters";
+import { downloadWord, downloadExcel, type ExportTable } from "../../lib/exporters";
 import {
   useAnnualPlanProgress,
   type UnitProgressStatus,
@@ -11,7 +11,7 @@ import {
 type StatusFilter = "all" | "behind" | "in_progress" | "completed" | "not_started";
 
 export default function AnnualPlanProgressSheet() {
-  const { tx } = useT();
+  const { tx, lang } = useT();
   const { can } = useAuth();
   const canPickTeacher = can.superAdmin || can.campusAdmin || can.deptHead;
 
@@ -132,9 +132,9 @@ export default function AnnualPlanProgressSheet() {
           </label>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={!canExport} onClick={() => downloadCsv(buildExport(), fileBase)} className="btn-ghost"><Table2 className="h-4 w-4" aria-hidden="true" />CSV</button>
-          <button type="button" disabled={!canExport} onClick={() => downloadExcel(buildExport(), fileBase)} className="btn-ghost"><FileSpreadsheet className="h-4 w-4" aria-hidden="true" />Excel</button>
-          <button type="button" disabled={!canExport} onClick={() => window.print()} className="btn"><Printer className="h-4 w-4" aria-hidden="true" />{tx("प्रिन्ट / PDF", "Print / PDF")}</button>
+          <button type="button" disabled={!canExport} onClick={() => downloadWord(buildExport(), fileBase)} className="btn-ghost btn-sm whitespace-nowrap"><FileText className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />MS Word</button>
+          <button type="button" disabled={!canExport} onClick={() => downloadExcel(buildExport(), fileBase)} className="btn-ghost btn-sm whitespace-nowrap"><FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />Excel</button>
+          <button type="button" disabled={!canExport} onClick={() => window.print()} className="btn btn-sm whitespace-nowrap"><Printer className="h-3.5 w-3.5" aria-hidden="true" />{tx("प्रिन्ट / PDF", "Print / PDF")}</button>
         </div>
       </div>
 
@@ -191,7 +191,7 @@ export default function AnnualPlanProgressSheet() {
       </div>
 
       {/* Printable Report Sheet matching reference screenshot */}
-      <div className="card overflow-hidden p-5 sm:p-7 print:border-0 print:p-0 print:shadow-none">
+      <div className={`print-sheet report-sheet card overflow-hidden border-t-4 border-t-indigo-600 p-5 sm:p-7 print:border-0 print:p-0 print:shadow-none ${lang === "ne" ? "report-ne" : "report-en"}`} data-lang={lang}>
         {/* Official Header */}
         <div className="border-b border-slate-900 pb-4 text-center dark:border-slate-600">
           <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-slate-500">{tx("त्रिभुवन विश्वविद्यालय सम्बन्धन प्राप्त", "TRIBHUVAN UNIVERSITY AFFILIATE")}</p>

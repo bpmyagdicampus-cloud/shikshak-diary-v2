@@ -9,7 +9,7 @@ import {
   Save,
   Info,
   X,
-  Download,
+  FileText,
   FileSpreadsheet,
   Users,
   Copy,
@@ -18,7 +18,7 @@ import {
 import { useT } from "../lib/i18n";
 import { useAuth } from "../lib/auth";
 import { useAuthStore } from "../lib/store";
-import { downloadCsv, downloadExcel, type ExportTable } from "../lib/exporters";
+import { downloadWord, downloadExcel, type ExportTable } from "../lib/exporters";
 import DateField, { formatYyMmDd } from "../components/common/DateField";
 import RoutinePrintMatrix from "../components/routine/RoutinePrintMatrix";
 import RoutineSmartBuilder from "../components/routine/RoutineSmartBuilder";
@@ -351,13 +351,13 @@ export default function DailyClassRoutine() {
           )}
           {activeRoutine && mode === "view" && (
             <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar">
-              <button type="button" className="btn-ghost min-h-[34px] h-8 shrink-0 whitespace-nowrap px-2.5 text-xs" onClick={() => downloadCsv(exportTable(), "daily-class-routine")}>
-                <Download className="h-3.5 w-3.5" aria-hidden="true" /> CSV
+              <button type="button" className="btn-ghost btn-sm shrink-0 whitespace-nowrap" onClick={() => downloadWord(exportTable(), "daily-class-routine")}>
+                <FileText className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" /> MS Word
               </button>
-              <button type="button" className="btn-ghost min-h-[34px] h-8 shrink-0 whitespace-nowrap px-2.5 text-xs" onClick={() => downloadExcel(exportTable(), "daily-class-routine")}>
-                <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" /> Excel
+              <button type="button" className="btn-ghost btn-sm shrink-0 whitespace-nowrap" onClick={() => downloadExcel(exportTable(), "daily-class-routine")}>
+                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" /> Excel
               </button>
-              <button type="button" className="btn min-h-[34px] h-8 shrink-0 whitespace-nowrap px-3 text-xs" onClick={() => window.print()}>
+              <button type="button" className="btn btn-sm shrink-0 whitespace-nowrap" onClick={() => window.print()}>
                 <Printer className="h-3.5 w-3.5" aria-hidden="true" /> {tx("प्रिन्ट / PDF", "Print / PDF")}
               </button>
             </div>

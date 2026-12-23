@@ -6,15 +6,123 @@ import { parseStudentFile, type ImportRow } from "../lib/studentsExcel";
 import { buildStudentCodePrefix, STUDENT_DEFAULT_PASSWORD, studentEmailOf } from "../lib/studentAuth";
 import { type ClassLite, type SectionLite, type StudentDraft, type StudentRow, type YearLite } from "../components/students/studentTypes";
 
-/** विद्यार्थी डाटा logic: लोड, थप्ने, सम्पादन, SQC, लगइन माग, सक्रिय/निष्क्रिय, मेटाउने, Excel import.
- *  Supabase query उस्तै; केवल ठाउँ सरेको। */
+/** विद्यार्थी डाटा logic (v40 विस्तारित फिल्ड सहित): लोड, थप्ने, सम्पादन, SQC, लगइन, Excel import */
+
+const BASE_COLS = "id,student_code,full_name,roll_no,address,phone,guardian_name,guardian_phone,login_requested,user_id,is_active";
+const EXT_COLS =
+  `${BASE_COLS},reg_date_bs,emis_code,first_name,middle_name,last_name,name_ne,ethnicity,nationality,gender,dob_bs,dob_ad,blood_group,house_phone,email,` +
+  `perm_province,perm_district,perm_palika,perm_ward,temp_province,temp_district,temp_palika,temp_ward,temp_address,temp_same_as_perm,` +
+  `father_name,father_phone,mother_name,mother_phone,local_guardian_name,local_guardian_phone,local_guardian_relation,local_guardian_address,photo_data_url,reg_no,symbol_no`;
 
 interface RowDb {
-  id: string; student_code: string; full_name: string; roll_no: string | null; address: string; phone: string;
-  guardian_name: string; guardian_phone: string; login_requested: boolean; user_id: string | null; is_active: boolean;
+  id: string;
+  student_code: string;
+  full_name: string;
+  roll_no: string | null;
+  address: string;
+  phone: string;
+  guardian_name: string;
+  guardian_phone: string;
+  login_requested: boolean;
+  user_id: string | null;
+  is_active: boolean;
+  reg_date_bs?: string | null;
+  emis_code?: string | null;
+  reg_no?: string | null;
+  symbol_no?: string | null;
+  first_name?: string | null;
+  middle_name?: string | null;
+  last_name?: string | null;
+  name_ne?: string | null;
+  ethnicity?: string | null;
+  nationality?: string | null;
+  gender?: string | null;
+  dob_bs?: string | null;
+  dob_ad?: string | null;
+  blood_group?: string | null;
+  house_phone?: string | null;
+  email?: string | null;
+  perm_province?: string | null;
+  perm_district?: string | null;
+  perm_palika?: string | null;
+  perm_ward?: string | null;
+  temp_province?: string | null;
+  temp_district?: string | null;
+  temp_palika?: string | null;
+  temp_ward?: string | null;
+  temp_address?: string | null;
+  temp_same_as_perm?: boolean | null;
+  father_name?: string | null;
+  father_phone?: string | null;
+  mother_name?: string | null;
+  mother_phone?: string | null;
+  local_guardian_name?: string | null;
+  local_guardian_phone?: string | null;
+  local_guardian_relation?: string | null;
+  local_guardian_address?: string | null;
+  photo_data_url?: string | null;
 }
 
 export interface ImportChecked { row: ImportRow; error: string | null }
+
+function composeFullName(d: StudentDraft): string {
+  const parts = [d.firstName, d.middleName, d.lastName].map((s) => s.trim()).filter(Boolean);
+  return parts.length > 0 ? parts.join(" ") : d.name.trim();
+}
+
+function buildBasePayload(d: StudentDraft) {
+  const fullName = composeFullName(d);
+  const gName = (d.localGuardianName || d.fatherName || d.motherName || d.guardianName).trim();
+  const gPhone = (d.localGuardianPhone || d.fatherPhone || d.motherPhone || d.guardianPhone).trim();
+  return {
+    full_name: fullName,
+    roll_no: d.roll.trim() || null,
+    address: d.address.trim(),
+    phone: d.phone.trim(),
+    guardian_name: gName,
+    guardian_phone: gPhone,
+    login_requested: d.loginRequested,
+  };
+}
+
+function buildExtPayload(d: StudentDraft) {
+  return {
+    ...buildBasePayload(d),
+    reg_date_bs: d.regDateBs.trim() || null,
+    emis_code: d.emisCode.trim() || null,
+    first_name: d.firstName.trim() || null,
+    middle_name: d.middleName.trim() || null,
+    last_name: d.lastName.trim() || null,
+    name_ne: d.nameNe.trim() || null,
+    ethnicity: d.ethnicity.trim() || null,
+    nationality: d.nationality.trim() || "Nepali",
+    gender: d.gender.trim() || null,
+    dob_bs: d.dobBs.trim() || null,
+    dob_ad: d.dobAd.trim() || null,
+    blood_group: d.bloodGroup.trim() || null,
+    house_phone: d.housePhone.trim() || null,
+    email: d.email.trim() || null,
+    perm_province: d.permProvince.trim() || null,
+    perm_district: d.permDistrict.trim() || null,
+    perm_palika: d.permPalika.trim() || null,
+    perm_ward: d.permWard.trim() || null,
+    temp_same_as_perm: d.tempSameAsPerm,
+    temp_province: d.tempSameAsPerm ? d.permProvince.trim() || null : d.tempProvince.trim() || null,
+    temp_district: d.tempSameAsPerm ? d.permDistrict.trim() || null : d.tempDistrict.trim() || null,
+    temp_palika: d.tempSameAsPerm ? d.permPalika.trim() || null : d.tempPalika.trim() || null,
+    temp_ward: d.tempSameAsPerm ? d.permWard.trim() || null : d.tempWard.trim() || null,
+    temp_address: d.tempSameAsPerm ? d.address.trim() || null : d.tempAddress.trim() || null,
+    father_name: d.fatherName.trim() || null,
+    father_phone: d.fatherPhone.trim() || null,
+    mother_name: d.motherName.trim() || null,
+    mother_phone: d.motherPhone.trim() || null,
+    local_guardian_name: d.localGuardianName.trim() || null,
+    local_guardian_phone: d.localGuardianPhone.trim() || null,
+    local_guardian_relation: d.localGuardianRelation.trim() || null,
+    local_guardian_address: d.localGuardianAddress.trim() || null,
+    photo_data_url: d.photoDataUrl || null,
+  };
+}
 
 export function useStudents() {
   const orgId = useAuthStore((s) => s.currentCampusId);
@@ -51,13 +159,25 @@ export function useStudents() {
       }
       setSections(sl);
 
-      const st = await supabase
+      const extRes = await supabase
         .from("students")
-        .select("id,student_code,full_name,roll_no,address,phone,guardian_name,guardian_phone,login_requested,user_id,is_active")
+        .select(EXT_COLS)
         .eq("org_id", orgId)
         .order("student_code");
-      if (st.error) throw new Error(st.error.message);
-      const db = asRows<RowDb>(st.data);
+      let db: RowDb[] = [];
+      if (extRes.error) {
+        // Fallback cleanly if v40 migration is not yet run in Supabase
+        const baseRes = await supabase
+          .from("students")
+          .select(BASE_COLS)
+          .eq("org_id", orgId)
+          .order("student_code");
+        if (baseRes.error) throw new Error(baseRes.error.message);
+        db = asRows<RowDb>(baseRes.data);
+      } else {
+        db = asRows<RowDb>(extRes.data);
+      }
+
       const ids = db.map((r) => r.id);
       const ss = ids.length ? await supabase.from("section_students").select("student_id,section_id,is_sqc_rep").in("student_id", ids) : { data: [], error: null };
       if (ss.error) throw new Error(ss.error.message);
@@ -72,13 +192,61 @@ export function useStudents() {
           const cls = sec ? cl.find((x) => x.id === sec.class_id) : undefined;
           const yId = cls?.academic_year_id ?? null;
           return {
-            id: r.id, code: r.student_code, name: r.full_name, roll: r.roll_no ?? "", address: r.address, phone: r.phone,
-            guardianName: r.guardian_name, guardianPhone: r.guardian_phone, loginRequested: r.login_requested, hasLogin: !!r.user_id, active: r.is_active,
-            classId: cls?.id ?? null, sectionId: l?.section_id ?? null, yearId: yId,
-            classLabel: cls?.name ?? "", sectionLabel: sec?.name ?? "", yearLabel: yId ? (yearName.get(yId) ?? "") : "",
+            id: r.id,
+            code: r.student_code,
+            name: r.full_name,
+            roll: r.roll_no ?? "",
+            address: r.address,
+            phone: r.phone,
+            guardianName: r.guardian_name,
+            guardianPhone: r.guardian_phone,
+            loginRequested: r.login_requested,
+            hasLogin: !!r.user_id,
+            active: r.is_active,
+            classId: cls?.id ?? null,
+            sectionId: l?.section_id ?? null,
+            yearId: yId,
+            classLabel: cls?.name ?? "",
+            sectionLabel: sec?.name ?? "",
+            yearLabel: yId ? (yearName.get(yId) ?? "") : "",
             isSqcRep: l?.is_sqc_rep ?? false,
+            regDateBs: r.reg_date_bs ?? "",
+            emisCode: r.emis_code ?? "",
+            regNo: r.reg_no ?? "",
+            symbolNo: r.symbol_no ?? "",
+            firstName: r.first_name ?? "",
+            middleName: r.middle_name ?? "",
+            lastName: r.last_name ?? "",
+            nameNe: r.name_ne ?? "",
+            ethnicity: r.ethnicity ?? "",
+            nationality: r.nationality ?? "Nepali",
+            gender: r.gender ?? "",
+            dobBs: r.dob_bs ?? "",
+            dobAd: r.dob_ad ?? "",
+            bloodGroup: r.blood_group ?? "",
+            housePhone: r.house_phone ?? "",
+            email: r.email ?? "",
+            permProvince: r.perm_province ?? "",
+            permDistrict: r.perm_district ?? "",
+            permPalika: r.perm_palika ?? "",
+            permWard: r.perm_ward ?? "",
+            tempProvince: r.temp_province ?? "",
+            tempDistrict: r.temp_district ?? "",
+            tempPalika: r.temp_palika ?? "",
+            tempWard: r.temp_ward ?? "",
+            tempAddress: r.temp_address ?? "",
+            tempSameAsPerm: !!r.temp_same_as_perm,
+            fatherName: r.father_name ?? "",
+            fatherPhone: r.father_phone ?? "",
+            motherName: r.mother_name ?? "",
+            motherPhone: r.mother_phone ?? "",
+            localGuardianName: r.local_guardian_name ?? "",
+            localGuardianPhone: r.local_guardian_phone ?? "",
+            localGuardianRelation: r.local_guardian_relation ?? "",
+            localGuardianAddress: r.local_guardian_address ?? "",
+            photoDataUrl: r.photo_data_url ?? "",
           };
-        })
+        }),
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unknown error");
@@ -132,19 +300,29 @@ export function useStudents() {
 
   const addStudent = async (d: StudentDraft): Promise<string | null> => {
     if (!orgId) return "no campus";
-    if (!d.name.trim()) return "name";
-    const code = await nextCodeForClass(d.classId);
-    const ins = await supabase
+    const fullName = composeFullName(d);
+    if (!fullName) return "name";
+    const code = d.studentCode.trim() || (await nextCodeForClass(d.classId));
+
+    const insExt = await supabase
       .from("students")
-      .insert({
-        org_id: orgId, student_code: code, full_name: d.name.trim(), roll_no: d.roll.trim() || null,
-        address: d.address.trim(), phone: d.phone.trim(), guardian_name: d.guardianName.trim(), guardian_phone: d.guardianPhone.trim(),
-        login_requested: d.loginRequested,
-      })
+      .insert({ org_id: orgId, student_code: code, ...buildExtPayload(d) })
       .select("id")
       .single();
-    if (ins.error) return ins.error.message;
-    const sid = (ins.data as { id: string }).id;
+
+    let sid = "";
+    if (insExt.error) {
+      const insBase = await supabase
+        .from("students")
+        .insert({ org_id: orgId, student_code: code, ...buildBasePayload(d) })
+        .select("id")
+        .single();
+      if (insBase.error) return insBase.error.message;
+      sid = (insBase.data as { id: string }).id;
+    } else {
+      sid = (insExt.data as { id: string }).id;
+    }
+
     let targetSectionId = d.sectionId;
     if (!targetSectionId && d.classId) {
       const secs = sections.filter((s) => s.class_id === d.classId);
@@ -154,8 +332,18 @@ export function useStudents() {
       const link = await supabase.from("section_students").insert({ section_id: targetSectionId, student_id: sid });
       if (link.error) return link.error.message;
     }
+    if (d.optionalSubjectIds && d.optionalSubjectIds.length > 0) {
+      const optRows = d.optionalSubjectIds.map((csId) => ({
+        org_id: orgId,
+        student_id: sid,
+        class_subject_id: csId,
+        academic_year_id: activeYearId,
+        is_major: true,
+      }));
+      await supabase.from("student_subjects").upsert(optRows, { onConflict: "student_id,class_subject_id" });
+    }
     if (d.loginRequested) {
-      const lErr = await provisionLoginById(sid, code, d.name.trim(), d.phone.trim());
+      const lErr = await provisionLoginById(sid, code, fullName, d.phone.trim());
       if (lErr) {
         await refresh();
         return `Student ${code} saved, but login creation failed: ${lErr}`;
@@ -166,14 +354,14 @@ export function useStudents() {
   };
 
   const saveEdit = async (id: string, d: StudentDraft, okMsg: string): Promise<boolean> => {
+    const fullName = composeFullName(d);
     const ok = await writeOp(async () => {
-      const upd = await supabase.from("students").update({
-        full_name: d.name.trim(), roll_no: d.roll.trim() || null, address: d.address.trim(), phone: d.phone.trim(),
-        guardian_name: d.guardianName.trim(), guardian_phone: d.guardianPhone.trim(), login_requested: d.loginRequested,
-      }).eq("id", id);
-      if (upd.error) return upd;
+      const updExt = await supabase.from("students").update(buildExtPayload(d)).eq("id", id);
+      if (updExt.error) {
+        const updBase = await supabase.from("students").update(buildBasePayload(d)).eq("id", id);
+        if (updBase.error) return updBase;
+      }
 
-      // Update section/class assignment if changed
       let targetSectionId = d.sectionId;
       if (!targetSectionId && d.classId) {
         const secs = sections.filter((s) => s.class_id === d.classId);
@@ -191,10 +379,10 @@ export function useStudents() {
         }
       }
       if (d.loginRequested && existing && !existing.hasLogin) {
-        const lErr = await provisionLoginById(id, existing.code, d.name.trim(), d.phone.trim());
+        const lErr = await provisionLoginById(id, existing.code, fullName, d.phone.trim());
         if (lErr) return { error: { message: lErr } };
       }
-      return upd;
+      return { error: null };
     }, okMsg);
     if (ok) await refresh();
     return ok;
@@ -205,7 +393,6 @@ export function useStudents() {
     await refresh();
   };
 
-  /** SQC प्रतिनिधि: कक्षामा अधिकतम २ — database trigger ले सीमा जाँच्छ */
   const toggleSqc = async (s: StudentRow): Promise<string | null> => {
     if (!s.sectionId) return "section";
     const res = await supabase.from("section_students").update({ is_sqc_rep: !s.isSqcRep }).eq("section_id", s.sectionId).eq("student_id", s.id);
@@ -219,7 +406,6 @@ export function useStudents() {
     await refresh();
   };
 
-  /** Excel पूर्वावलोकन: सक्रिय वर्षको कक्षा/सेक्सनसँग मिलान */
   const prepareImport = async (file: File): Promise<ImportChecked[]> => {
     const rowsIn = await parseStudentFile(file);
     const existing = new Map<string, Set<string>>();
@@ -253,15 +439,59 @@ export function useStudents() {
     if (!orgId) return 0;
     const { data } = await supabase.from("students").select("student_code").eq("org_id", orgId);
     let n = asRows<{ student_code: string }>(data).reduce((m, r) => Math.max(m, Number(r.student_code.replace(/\D/g, "")) || 0), 0);
-    const toInsert = valid.map(({ row }) => {
+    const codes = valid.map(() => {
       n += 1;
-      return {
-        org_id: orgId, student_code: `ST${String(n).padStart(5, "0")}`, full_name: row.name, roll_no: row.rollNo || null,
-        address: row.address, phone: row.phone, guardian_name: row.guardianName, guardian_phone: row.guardianPhone, login_requested: row.loginRequested,
-      };
+      return `ST${String(n).padStart(5, "0")}`;
     });
-    const ins = await supabase.from("students").insert(toInsert).select("id,student_code");
+    const toInsertExt = valid.map(({ row }, i) => ({
+      org_id: orgId,
+      student_code: codes[i],
+      full_name: row.name,
+      first_name: row.firstName || null,
+      middle_name: row.middleName || null,
+      last_name: row.lastName || null,
+      name_ne: row.nameNe || null,
+      reg_date_bs: row.regDateBs || null,
+      emis_code: row.emisCode || null,
+      gender: row.gender || null,
+      dob_bs: row.dobBs || null,
+      blood_group: row.bloodGroup || null,
+      ethnicity: row.ethnicity || null,
+      nationality: row.nationality || "Nepali",
+      roll_no: row.rollNo || null,
+      address: row.address,
+      phone: row.phone,
+      house_phone: row.housePhone || null,
+      email: row.email || null,
+      father_name: row.fatherName || null,
+      father_phone: row.fatherPhone || null,
+      mother_name: row.motherName || null,
+      mother_phone: row.motherPhone || null,
+      local_guardian_name: row.localGuardianName || null,
+      local_guardian_phone: row.localGuardianPhone || null,
+      local_guardian_relation: row.localGuardianRelation || null,
+      local_guardian_address: row.localGuardianAddress || null,
+      guardian_name: row.guardianName,
+      guardian_phone: row.guardianPhone,
+      login_requested: row.loginRequested,
+    }));
+    const toInsertBase = valid.map(({ row }, i) => ({
+      org_id: orgId,
+      student_code: codes[i],
+      full_name: row.name,
+      roll_no: row.rollNo || null,
+      address: row.address,
+      phone: row.phone,
+      guardian_name: row.guardianName,
+      guardian_phone: row.guardianPhone,
+      login_requested: row.loginRequested,
+    }));
+    let ins = await supabase.from("students").insert(toInsertExt).select("id,student_code");
+    if (ins.error) {
+      ins = await supabase.from("students").insert(toInsertBase).select("id,student_code");
+    }
     if (ins.error) throw new Error(ins.error.message);
+    const toInsert = toInsertBase;
     const byCode = new Map(asRows<{ id: string; student_code: string }>(ins.data).map((x) => [x.student_code, x.id]));
     const links = valid.map(({ row }, i) => {
       const cls = activeClasses.find((c) => c.name.trim().toLowerCase() === row.className.trim().toLowerCase())!;
@@ -275,7 +505,6 @@ export function useStudents() {
     return valid.length;
   };
 
-  /** विद्यार्थीको डिफल्ट लगइन अकाउन्ट (ID = student_code, password = student@1234) बनाउने */
   const createStudentLogin = async (s: StudentRow): Promise<{ ok: boolean; error?: string; password?: string }> => {
     if (!orgId) return { ok: false, error: "no campus" };
     const email = studentEmailOf(s.code);
@@ -293,10 +522,7 @@ export function useStudents() {
     const res = data as { ok?: boolean; user_id?: string; error?: string } | null;
     if (!res?.ok || !res.user_id) return { ok: false, error: res?.error || "Could not create login" };
 
-    const upd = await supabase
-      .from("students")
-      .update({ user_id: res.user_id, login_requested: false })
-      .eq("id", s.id);
+    const upd = await supabase.from("students").update({ user_id: res.user_id, login_requested: false }).eq("id", s.id);
     if (upd.error) return { ok: false, error: upd.error.message };
 
     await refresh();
@@ -304,7 +530,23 @@ export function useStudents() {
   };
 
   return {
-    loading, error, years, activeYearId, classes, sections, activeClasses, activeSections, rows,
-    reload: refresh, addStudent, saveEdit, patch, toggleSqc, removeStudent, createStudentLogin, prepareImport, runImport,
+    loading,
+    error,
+    years,
+    activeYearId,
+    classes,
+    sections,
+    activeClasses,
+    activeSections,
+    rows,
+    reload: refresh,
+    addStudent,
+    saveEdit,
+    patch,
+    toggleSqc,
+    removeStudent,
+    createStudentLogin,
+    prepareImport,
+    runImport,
   };
 }

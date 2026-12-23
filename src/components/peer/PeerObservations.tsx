@@ -179,10 +179,12 @@ export default function PeerObservations() {
       )}
 
       {modal && (modal.mode === "new" || modal.mode === "edit") && (
-        <RecordModal open startInEdit title={modal.mode === "new" ? tx("नयाँ सहकर्मी अवलोकन", "New peer observation") : tx("अवलोकन सम्पादन", "Edit observation")}
+        <RecordModal open startInEdit dirty={Boolean(modal.form.topic || modal.form.subject || modal.form.strengths || modal.form.improvements || modal.form.suggestions || modal.form.overallRemarks)}
+          title={modal.mode === "new" ? tx("नयाँ सहकर्मी अवलोकन", "New peer observation") : tx("अवलोकन सम्पादन", "Edit observation")}
+          breadcrumb={tx("शिक्षक विकास / सहकर्मी अवलोकन", "Teacher Growth / Peer Observation")}
           onClose={() => setModal(null)} viewContent={<div />}
           editContent={<PeerObservationForm f={modal.form} set={(nf) => setModal({ ...modal, form: nf })} teachers={teachers.filter((t) => t.id !== profile?.id)} observerName={myName} errors={errs} departments={opts.departments.map(pickName)} classes={opts.classes} subjects={opts.subjects.map(pickName)} />}
-          onSave={saveModal} onCancel={() => setModal(null)} />
+          onSave={saveModal} onCancel={() => { setModal(null); toast.info(tx("फाराम रद्द गरियो।", "Form cancelled.")); }} />
       )}
 
       {modal && modal.mode === "view" && modal.row && (

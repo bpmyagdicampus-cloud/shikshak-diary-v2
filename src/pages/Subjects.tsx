@@ -25,6 +25,7 @@ interface LinkRow {
   totalLh: number;
   theoryFullMarks: number | null;
   practicalFullMarks: number | null;
+  isOptional: boolean;
   archived: boolean;
 }
 
@@ -42,6 +43,7 @@ interface ClassSubjectRaw {
   total_lh: number;
   theory_full_marks?: number | null;
   practical_full_marks?: number | null;
+  is_optional?: boolean | null;
   archived_at: string | null;
 }
 
@@ -53,6 +55,7 @@ interface SubjectLite {
   department_id: string;
   theory_full_marks?: number | null;
   practical_full_marks?: number | null;
+  is_optional?: boolean | null;
 }
 
 interface ProfileLite {
@@ -114,6 +117,7 @@ export default function Subjects() {
   const [editLh, setEditLh] = useState(0);
   const [editTheoryFm, setEditTheoryFm] = useState("");
   const [editPracticalFm, setEditPracticalFm] = useState("");
+  const [editOptional, setEditOptional] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const teachers = useTeachers(orgId, editRow?.departmentId ?? null);
@@ -133,9 +137,9 @@ export default function Subjects() {
     let raw: ClassSubjectRaw[] = [];
     const linkRes = await supabase
       .from("class_subjects")
-      .select("id,class_id,subject_id,teacher_user_id,total_lh,theory_full_marks,practical_full_marks,archived_at")
+      .select("id,class_id,subject_id,teacher_user_id,total_lh,theory_full_marks,practical_full_marks,is_optional,archived_at")
       .in("class_id", classIds);
-    if (linkRes.error && /theory_full_marks|practical_full_marks/i.test(linkRes.error.message)) {
+    if (linkRes.error && /theory_full_marks|practical_full_marks|is_optional/i.test(linkRes.error.message)) {
       const fb = await supabase
         .from("class_subjects")
         .select("id,class_id,subject_id,teacher_user_id,total_lh,archived_at")
@@ -155,9 +159,9 @@ export default function Subjects() {
     let subjList: SubjectLite[] = [];
     const subjRes = await supabase
       .from("subjects")
-      .select("id,name,name_en,code,department_id,theory_full_marks,practical_full_marks")
+      .select("id,name,name_en,code,department_id,theory_full_marks,practical_full_marks,is_optional")
       .in("id", subjectIds);
-    if (subjRes.error && /theory_full_marks|practical_full_marks/i.test(subjRes.error.message)) {
+    if (subjRes.error && /theory_full_marks|practical_full_marks|is_optional/i.test(subjRes.error.message)) {
       const fb = await supabase
         .from("subjects")
         .select("id,name,name_en,code,department_id")
@@ -197,6 +201,7 @@ export default function Subjects() {
           totalLh: r.total_lh,
           theoryFullMarks: r.theory_full_marks ?? subj?.theory_full_marks ?? null,
           practicalFullMarks: r.practical_full_marks ?? subj?.practical_full_marks ?? null,
+          isOptional: Boolean(r.is_optional) || Boolean(subj?.is_optional),
           archived: r.archived_at !== null,
         };
       })
@@ -241,6 +246,7 @@ export default function Subjects() {
     setEditLh(row.totalLh);
     setEditTheoryFm(row.theoryFullMarks != null ? String(row.theoryFullMarks) : "");
     setEditPracticalFm(row.practicalFullMarks != null ? String(row.practicalFullMarks) : "");
+    setEditOptional(Boolean(row.isOptional));
   };
 
   const saveEdit = async () => {
@@ -263,9 +269,10 @@ export default function Subjects() {
         total_lh: editLh,
         theory_full_marks: thVal,
         practical_full_marks: prVal,
+        is_optional: editOptional,
       };
       let { error } = await supabase.from("class_subjects").update(payload).eq("id", editRow.id);
-      if (error && /theory_full_marks|practical_full_marks/i.test(error.message)) {
+      if (error && /theory_full_marks|practical_full_marks|is_optional/i.test(error.message)) {
         const fb = await supabase
           .from("class_subjects")
           .update({ teacher_user_id: editTeacher || null, total_lh: editLh })
@@ -565,6 +572,16 @@ export default function Subjects() {
                     value={editPracticalFm}
                     onChange={(e) => setEditPracticalFm(e.target.value)}
                   />
+                </label>
+
+                <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-indigo-200 bg-indigo-50/50 px-3 py-2.5 text-sm font-medium text-slate-800 sm:col-span-2 dark:border-indigo-900/50 dark:bg-indigo-950/30 dark:text-slate-100">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    checked={editOptional}
+                    onChange={(e) => setEditOptional(e.target.checked)}
+                  />
+                  <span>{tx("वैकल्पिक विषय हो? (Optional Subject — विद्यार्थी छनोट गरेर असाइन गरिन्छ)", "Is Optional Subject? (assigned to selected students)")}</span>
                 </label>
               </div>
 

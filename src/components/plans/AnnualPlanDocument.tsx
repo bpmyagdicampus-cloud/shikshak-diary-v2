@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Printer, FileSpreadsheet, FileText, Send, CheckCircle2 } from "lucide-react";
 import { useT } from "../../lib/i18n";
+import { ReportLetterhead, useReportOrg } from "../reports/ReportLetterhead";
 import { displayDate } from "../../lib/dates";
 import type { UnitRow } from "../../hooks/usePlanning";
 import type { CalItem } from "../../hooks/useAcademicCalendar";
@@ -105,21 +106,16 @@ export default function AnnualPlanDocument(p: AnnualPlanProps) {
 
       {/* औपचारिक प्रिन्ट र भ्यू पाना — चिटिक्क सानो अक्षरमा मिलेर आउने ढाँचा */}
       <div className="print-sheet rounded-lg border border-slate-200 bg-white px-5 py-4 text-slate-900 print:border-0 print:p-0">
-        <header className="text-center">
-          {p.affiliated && (
-            <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
-              {p.affiliated}
-            </p>
-          )}
-          <h1 className="mt-0.5 text-base font-extrabold uppercase tracking-wide text-slate-900 sm:text-lg print:text-base">
-            {p.campusName}
-          </h1>
-          {p.campusAddress && <p className="text-[11px] text-slate-600">{p.campusAddress}</p>}
-          <div className="mt-2 inline-block rounded-full border border-slate-200 bg-slate-100/80 px-3.5 py-0.5 text-[11px] font-bold text-slate-800 print:border-slate-300 print:bg-slate-100">
-            {tx("वार्षिक शिक्षण योजना", "Annual Teaching Plan")} — {p.title}
-          </div>
-          <div className="mt-3 border-b-2 border-slate-800" />
-        </header>
+        <ReportLetterhead
+          campusName={org ? pick(org.name, org.name_en) : p.campusName}
+          campusAddress={(org ? pick(org.address ?? "", org.address_en) : p.campusAddress) || undefined}
+          campusPhone={org?.phone ?? undefined}
+          campusEmail={org?.email ?? undefined}
+          campusWebsite={org?.website ?? undefined}
+          campusLogo={org?.logo_url ?? undefined}
+          title={`${tx("वार्षिक शिक्षण योजना", "Annual Teaching Plan")} — ${p.title}`}
+          metaLine={p.affiliated || undefined}
+        />
 
         {/* विवरण पङ्क्ति */}
         <p className="mb-2 mt-2.5 text-[11px] text-slate-800">

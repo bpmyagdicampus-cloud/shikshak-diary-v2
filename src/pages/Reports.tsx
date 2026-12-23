@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { FileSpreadsheet, Printer, AlertTriangle, RefreshCw, Table2 } from "lucide-react";
+import { FileSpreadsheet, Printer, AlertTriangle, RefreshCw, FileText } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { useT } from "../lib/i18n";
 import { useAuth } from "../lib/auth";
 import { useAuthStore } from "../lib/store";
 import { displayDate } from "../lib/dates";
-import { downloadExcel, downloadCsv, type ExportTable } from "../lib/exporters";
+import { downloadExcel, downloadWord, type ExportTable } from "../lib/exporters";
 import { fmtPct } from "../lib/reportMath";
 import { todayIso } from "../lib/calendarDays";
 import { useReports, listBsMonths } from "../hooks/useReports";
@@ -121,9 +121,9 @@ export default function Reports() {
           <p className="helper mt-1">{tx("शिक्षक र विभागअनुसार शैक्षिक प्रगति। डिफल्टमा चालु BS महिना।", "Teaching progress by teacher and department. Defaults to the current BS month.")}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={!canExport} onClick={() => downloadCsv(exportTable(), fileBase)} className="btn-ghost"><Table2 className="h-4 w-4" aria-hidden="true" />CSV</button>
-          <button type="button" disabled={!canExport} onClick={() => downloadExcel(exportTable(), fileBase)} className="btn-ghost"><FileSpreadsheet className="h-4 w-4" aria-hidden="true" />Excel</button>
-          <button type="button" disabled={!canExport} onClick={() => window.print()} className="btn"><Printer className="h-4 w-4" aria-hidden="true" />{tx("प्रिन्ट / PDF", "Print / PDF")}</button>
+          <button type="button" disabled={!canExport} onClick={() => downloadWord(exportTable(), fileBase)} className="btn-ghost btn-sm whitespace-nowrap"><FileText className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />MS Word</button>
+          <button type="button" disabled={!canExport} onClick={() => downloadExcel(exportTable(), fileBase)} className="btn-ghost btn-sm whitespace-nowrap"><FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />Excel</button>
+          <button type="button" disabled={!canExport} onClick={() => window.print()} className="btn btn-sm whitespace-nowrap"><Printer className="h-3.5 w-3.5" aria-hidden="true" />{tx("प्रिन्ट / PDF", "Print / PDF")}</button>
         </div>
       </div>
 

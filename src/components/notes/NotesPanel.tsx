@@ -146,6 +146,8 @@ export default function NotesPanel() {
         <RecordModal
           open
           startInEdit={modal.mode !== "view"}
+          dirty={modal.mode !== "view" && Boolean(modal.draft.title.trim() || modal.draft.details.trim() || modal.draft.agenda.trim() || modal.draft.decisions.trim())}
+          breadcrumb={tx("शिक्षक विकास / नोट र रिमाइन्डर", "Teacher Growth / Notes & Reminders")}
           title={modal.mode === "new" ? tx("नयाँ नोट", "New note") : modal.draft.title || catLabel(modal.draft.category)}
           onClose={() => setModal(null)}
           viewContent={
@@ -169,7 +171,7 @@ export default function NotesPanel() {
           editContent={<NoteForm d={modal.draft} set={(nd) => setModal({ ...modal, draft: nd })} errors={errs} />}
           canEdit={modal.mode === "view"}
           onSave={save}
-          onCancel={() => setModal(null)}
+          onCancel={() => { setModal(null); toast.info(tx("फाराम रद्द गरियो।", "Form cancelled.")); }}
         />
       )}
       {busy && <div className="fixed bottom-20 right-4 z-50 rounded-lg bg-slate-900 px-4 py-2 text-sm text-white md:bottom-6">{tx("सेभ हुँदैछ…", "Saving…")}</div>}

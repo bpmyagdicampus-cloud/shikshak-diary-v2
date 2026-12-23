@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { CalendarDays, Zap } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { useT } from "../../lib/i18n";
+import { useAuth } from "../../lib/auth";
 import { useAuthStore } from "../../lib/store";
 import { asRows } from "../../lib/crud";
 import { displayDate } from "../../lib/dates";
@@ -12,6 +13,8 @@ import CalendarGrid from "../calendar/CalendarGrid";
 
 interface TaggedCalEvent extends CalEvent {
   source: "campus" | "dept";
+  departmentId?: string | null;
+  deptLabel?: string | null;
   classLabel?: string | null;
 }
 
@@ -50,26 +53,40 @@ const ICON_TONE: Record<string, string> = {
   campus: "bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-300",
 };
 
-/** Home page: Campus Annual Calendar (left) + live Upcoming Events from annual calendar (right) */
+/** Home page: Campus Annual Calendar (left) + live Upcoming Events (right), with dept events scoped to user's department(s) by default */
 export default function HomeCalendarSection() {
   const { tx, pick } = useT();
   const navigate = useNavigate();
+  const { can } = useAuth();
   const orgId = useAuthStore((s) => s.currentCampusId);
+  const userId = useAuthStore((s) => s.user?.id ?? null);
+  const memberships = useAuthStore((s) => s.memberships);
   const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
   const system = useActiveYearSystem(orgId);
 
   const [events, setEvents] = useState<TaggedCalEvent[]>([]);
+  const [myDeptIds, setMyDeptIds] = useState<string[]>([]);
   const [scope, setScope] = useState<"all" | "campus" | "dept">("all");
+  const [showAllDepts, setShowAllDepts] = useState(false);
   const [weeklyOff, setWeeklyOff] = useState<number[]>([6]);
   const [loading, setLoading] = useState(true);
+
+  const isCampusAdmin = can.campusAdmin || can.superAdmin;
+
+  const membershipDeptIds = useMemo(
+    () => memberships.filter((m) => m.campusId === orgId && m.departmentId).map((m) => m.departmentId as string),
+    [memberships, orgId]
+  );
 
   const loadCalendar = useCallback(async () => {
     if (!orgId) {
       setEvents([]);
+      setMyDeptIds([]);
       setLoading(false);
       return;
     }
-    const [evRes, setRes, calRes, clsRes] = await Promise.all([
+
+    const [evRes, setRes, calRes, clsRes, deptRes, teachCsRes, studRes] = await Promise.all([
       supabase
         .from("calendar_events")
         .select("id,title,title_en,notes,notes_en,event_type,start_date,end_date,teaching_off,campus_open,is_active")
@@ -77,13 +94,55 @@ export default function HomeCalendarSection() {
         .eq("is_active", true)
         .order("start_date", { ascending: true }),
       supabase.from("campus_calendar_settings").select("weekly_off_days").eq("org_id", orgId).maybeSingle(),
-      supabase.from("academic_calendars").select("id").eq("org_id", orgId),
-      supabase.from("classes").select("id,name,name_en").eq("org_id", orgId),
+      supabase.from("academic_calendars").select("id,department_id").eq("org_id", orgId),
+      supabase.from("classes").select("id,name,name_en,department_id").eq("org_id", orgId),
+      supabase.from("departments").select("id,name,name_en").eq("org_id", orgId),
+      userId
+        ? supabase.from("class_subjects").select("class_id").eq("org_id", orgId).eq("teacher_user_id", userId).is("archived_at", null)
+        : Promise.resolve({ data: [], error: null }),
+      userId
+        ? supabase.from("students").select("id").eq("org_id", orgId).eq("user_id", userId).eq("is_active", true)
+        : Promise.resolve({ data: [], error: null }),
     ]);
+
     const classMap = new Map<string, string>();
-    for (const c of asRows<{ id: string; name: string; name_en: string | null }>(clsRes.data)) {
+    const classDeptMap = new Map<string, string>();
+    for (const c of asRows<{ id: string; name: string; name_en: string | null; department_id: string | null }>(clsRes.data)) {
       classMap.set(c.id, pick(c.name, c.name_en));
+      if (c.department_id) classDeptMap.set(c.id, c.department_id);
     }
+
+    const deptLabelMap = new Map<string, string>();
+    for (const d of asRows<{ id: string; name: string; name_en: string | null }>(deptRes.data)) {
+      deptLabelMap.set(d.id, pick(d.name, d.name_en));
+    }
+
+    // Resolve all departments this user belongs to (membership + teaching classes + enrolled student section)
+    const resolvedDepts = new Set<string>(membershipDeptIds);
+    for (const cs of asRows<{ class_id: string | null }>(teachCsRes.data)) {
+      if (cs.class_id) {
+        const dId = classDeptMap.get(cs.class_id);
+        if (dId) resolvedDepts.add(dId);
+      }
+    }
+    const studentIds = asRows<{ id: string }>(studRes.data).map((s) => s.id);
+    if (studentIds.length > 0) {
+      const ssRes = await supabase.from("section_students").select("section_id").in("student_id", studentIds);
+      const secIds = asRows<{ section_id: string | null }>(ssRes.data)
+        .map((s) => s.section_id)
+        .filter((x): x is string => Boolean(x));
+      if (secIds.length > 0) {
+        const secRes = await supabase.from("sections").select("class_id").in("id", secIds);
+        for (const sec of asRows<{ class_id: string | null }>(secRes.data)) {
+          if (sec.class_id) {
+            const dId = classDeptMap.get(sec.class_id);
+            if (dId) resolvedDepts.add(dId);
+          }
+        }
+      }
+    }
+    setMyDeptIds(Array.from(resolvedDepts));
+
     let rawData: unknown = evRes.data;
     if (evRes.error) {
       const fb = await supabase
@@ -106,8 +165,14 @@ export default function HomeCalendarSection() {
       source: "campus",
     }));
 
+    const calDeptMap = new Map<string, string>();
+    const calRows = asRows<{ id: string; department_id: string | null }>(calRes.data);
+    for (const c of calRows) {
+      if (c.department_id) calDeptMap.set(c.id, c.department_id);
+    }
+
     let deptTagged: TaggedCalEvent[] = [];
-    const calIds = asRows<{ id: string }>(calRes.data).map((c) => c.id);
+    const calIds = calRows.map((c) => c.id);
     if (calIds.length > 0) {
       let diRes = await supabase
         .from("academic_calendar_items")
@@ -116,31 +181,36 @@ export default function HomeCalendarSection() {
       if (diRes.error) {
         const fb = await supabase
           .from("academic_calendar_items")
-          .select("id,item_type,title,start_date,end_date,notes")
+          .select("id,calendar_id,item_type,title,start_date,end_date,notes")
           .in("calendar_id", calIds);
         diRes = fb as typeof diRes;
       }
       deptTagged = asRows<RawDeptItem>(diRes.data)
         .filter((d) => !d.is_tba && d.show_on_home !== false && Boolean(d.start_date))
-        .map((d) => ({
-          id: `dept_${d.id}`,
-          title: pick(d.title, d.title_en ?? null),
-          description: d.notes ?? "",
-          eventType: d.item_type === "winter_vacation" || d.item_type === "summer_vacation" ? "holiday" : d.item_type === "internal_exam" || d.item_type === "result_publish" ? "exam" : "department",
-          startDate: d.start_date as string,
-          endDate: d.end_date,
-          teachingOff: d.item_type === "winter_vacation" || d.item_type === "summer_vacation",
-          campusOpen: false,
-          source: "dept",
-          classLabel: d.class_id ? (classMap.get(d.class_id) ?? null) : tx("सबै कक्षा", "All classes"),
-        }));
+        .map((d) => {
+          const deptId = d.calendar_id ? (calDeptMap.get(d.calendar_id) ?? null) : null;
+          return {
+            id: `dept_${d.id}`,
+            title: pick(d.title, d.title_en ?? null),
+            description: d.notes ?? "",
+            eventType: d.item_type === "winter_vacation" || d.item_type === "summer_vacation" ? "holiday" : d.item_type === "internal_exam" || d.item_type === "result_publish" ? "exam" : "department",
+            startDate: d.start_date as string,
+            endDate: d.end_date,
+            teachingOff: d.item_type === "winter_vacation" || d.item_type === "summer_vacation",
+            campusOpen: false,
+            source: "dept",
+            departmentId: deptId,
+            deptLabel: deptId ? (deptLabelMap.get(deptId) ?? null) : null,
+            classLabel: d.class_id ? (classMap.get(d.class_id) ?? null) : tx("सबै कक्षा", "All classes"),
+          };
+        });
     }
 
     setEvents([...campusTagged, ...deptTagged]);
     const days = (setRes.data as { weekly_off_days?: number[] } | null)?.weekly_off_days;
     if (Array.isArray(days) && days.length > 0) setWeeklyOff(days);
     setLoading(false);
-  }, [orgId, pick, tx]);
+  }, [orgId, userId, membershipDeptIds, pick, tx]);
 
   useEffect(() => {
     setLoading(true);
@@ -159,9 +229,22 @@ export default function HomeCalendarSection() {
 
   const today = todayIso();
 
+  // Default department-scoped visibility: dept events show only to teachers/students of that department
+  const deptScopedEvents = useMemo(() => {
+    const deptSet = new Set(myDeptIds);
+    return events.filter((e) => {
+      if (e.source === "campus") return true;
+      if (isCampusAdmin && showAllDepts) return true;
+      if (deptSet.size > 0) return Boolean(e.departmentId && deptSet.has(e.departmentId));
+      // If a campus admin has no specific department membership, allow viewing all depts;
+      // teachers/students without a matching department do not see other departments' events.
+      return isCampusAdmin;
+    });
+  }, [events, myDeptIds, isCampusAdmin, showAllDepts]);
+
   const filteredEvents = useMemo(
-    () => (scope === "all" ? events : events.filter((e) => e.source === scope)),
-    [events, scope]
+    () => (scope === "all" ? deptScopedEvents : deptScopedEvents.filter((e) => e.source === scope)),
+    [deptScopedEvents, scope]
   );
 
   const upcoming = useMemo(() => {
@@ -185,9 +268,16 @@ export default function HomeCalendarSection() {
           <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-300">
             <CalendarDays className="h-4 w-4" aria-hidden="true" />
           </span>
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            {tx("क्याम्पस वार्षिक क्यालेन्डर", "Campus Annual Calendar")}
-          </h2>
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              {tx("क्याम्पस वार्षिक क्यालेन्डर", "Campus Annual Calendar")}
+            </h2>
+            {myDeptIds.length > 0 && !showAllDepts && (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {tx("विभागीय कार्यक्रमहरू तपाईंको विभागअनुसार मात्र देखाइएको छ।", "Department events are filtered to your department by default.")}
+              </p>
+            )}
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-800">
@@ -195,12 +285,25 @@ export default function HomeCalendarSection() {
             <button type="button" onClick={() => setScope("campus")} className={`rounded-md px-2.5 py-1 font-medium ${scope === "campus" ? "bg-white text-indigo-700 shadow-sm dark:bg-slate-900 dark:text-indigo-200" : "text-slate-600 dark:text-slate-300"}`}>{tx("क्याम्पस", "Campus")}</button>
             <button type="button" onClick={() => setScope("dept")} className={`rounded-md px-2.5 py-1 font-medium ${scope === "dept" ? "bg-white text-indigo-700 shadow-sm dark:bg-slate-900 dark:text-indigo-200" : "text-slate-600 dark:text-slate-300"}`}>{tx("विभागीय", "Dept")}</button>
           </div>
+          {isCampusAdmin && myDeptIds.length > 0 && scope !== "campus" && (
+            <button
+              type="button"
+              onClick={() => setShowAllDepts((v) => !v)}
+              className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+                showAllDepts
+                  ? "border-violet-300 bg-violet-50 text-violet-700 dark:border-violet-700 dark:bg-violet-950/50 dark:text-violet-200"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              }`}
+            >
+              {showAllDepts ? tx("सबै विभाग", "All Depts") : tx("मेरो विभाग मात्र", "My Dept Only")}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => navigate("/setup/annual-calendar")}
-          className="text-sm font-medium text-brand hover:underline"
-        >
-          {tx("पूरा क्यालेन्डर", "Open full calendar")}
+            className="text-sm font-medium text-brand hover:underline"
+          >
+            {tx("पूरा क्यालेन्डर", "Open full calendar")}
           </button>
         </div>
       </div>
@@ -246,6 +349,11 @@ export default function HomeCalendarSection() {
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">{e.title}</p>
+                          {e.source === "dept" && e.deptLabel && (
+                            <span className="shrink-0 rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-medium text-violet-700 dark:bg-violet-950/70 dark:text-violet-200">
+                              {e.deptLabel}
+                            </span>
+                          )}
                           {e.source === "dept" && e.classLabel && (
                             <span className="shrink-0 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-200">
                               {e.classLabel}

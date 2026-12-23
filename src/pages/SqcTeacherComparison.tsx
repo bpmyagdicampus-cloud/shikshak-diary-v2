@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Download, FileSpreadsheet, Printer, RotateCcw, Search, CheckCircle2, AlertTriangle, XCircle } from "lucide-react";
+import { FileText, FileSpreadsheet, Printer, RotateCcw, Search, CheckCircle2, AlertTriangle, XCircle } from "lucide-react";
 import { useT } from "../lib/i18n";
 import { useAuthStore } from "../lib/store";
 import { supabase } from "../lib/supabase";
 import { asRows } from "../lib/crud";
 import { displayDate } from "../lib/dates";
-import { downloadCsv, downloadExcel, printOrPdf, type ExportTable } from "../lib/exporters";
+import { downloadWord, downloadExcel, printOrPdf, type ExportTable } from "../lib/exporters";
 import { formatDuration, isClassHeldStatus, minutesDiff } from "../lib/sqcHelpers";
+import { useReportOrg } from "../components/reports/ReportLetterhead";
 
 type MatchStatus = "matched" | "mismatch" | "missing_diary" | "missing_sqc";
 
@@ -52,7 +53,8 @@ interface RawDiary {
 }
 
 export default function SqcTeacherComparison() {
-  const { tx } = useT();
+  const { tx, lang, pick } = useT();
+  const org = useReportOrg();
   const orgId = useAuthStore((s) => s.currentCampusId);
   const campusName = useAuthStore((s) => s.campuses.find((c) => c.id === s.currentCampusId)?.name ?? "");
   const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
@@ -246,7 +248,13 @@ export default function SqcTeacherComparison() {
 
   const exportData = (): ExportTable => ({
     title: tx("SQC रिपोर्ट बनाम शिक्षक डायरी तुलना प्रतिवेदन", "SQC Report vs Teacher Diary Comparison"),
-    campus: campusName,
+    campus: org ? pick(org.name, org.name_en) : campusName,
+    campusAddress: org ? pick(org.address ?? "", org.address_en) : "",
+    campusPhone: org?.phone ?? undefined,
+    campusEmail: org?.email ?? undefined,
+    campusWebsite: org?.website ?? undefined,
+    campusLogo: org?.logo_url ?? undefined,
+    lang,
     meta: [
       [tx("कुल पङ्क्ति", "Total rows"), String(kpis.total)],
       [tx("मिलेको", "Matched"), String(kpis.matched)],
@@ -274,6 +282,11 @@ export default function SqcTeacherComparison() {
       r.diaryTopic || "—",
       badgeLabel(r.matchStatus),
     ]),
+    signatures: [
+      { role: tx("तयार गर्ने", "Prepared By"), name: "" },
+      { role: tx("विभागीय प्रमुख", "Department Head"), name: "" },
+      { role: tx("क्याम्पस प्रमुख", "Campus Chief"), name: org?.head_name ?? "" },
+    ],
   });
 
   return (
@@ -286,13 +299,13 @@ export default function SqcTeacherComparison() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2 print:hidden">
-          <button type="button" className="btn-ghost text-xs" disabled={!filtered.length} onClick={() => downloadCsv(exportData(), "sqc-vs-teacher-diary")}>
-            <Download className="h-3.5 w-3.5" aria-hidden="true" /> CSV
+          <button type="button" className="btn-ghost btn-sm whitespace-nowrap" disabled={!filtered.length} onClick={() => downloadWord(exportData(), "sqc-vs-teacher-diary")}>
+            <FileText className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" /> MS Word
           </button>
-          <button type="button" className="btn-ghost text-xs" disabled={!filtered.length} onClick={() => downloadExcel(exportData(), "sqc-vs-teacher-diary")}>
-            <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" /> Excel
+          <button type="button" className="btn-ghost btn-sm whitespace-nowrap" disabled={!filtered.length} onClick={() => downloadExcel(exportData(), "sqc-vs-teacher-diary")}>
+            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" /> Excel
           </button>
-          <button type="button" className="btn text-xs" disabled={!filtered.length} onClick={() => printOrPdf(exportData())}>
+          <button type="button" className="btn btn-sm whitespace-nowrap" disabled={!filtered.length} onClick={() => printOrPdf(exportData())}>
             <Printer className="h-3.5 w-3.5" aria-hidden="true" /> {tx("छाप्नुहोस् / PDF", "Print / PDF")}
           </button>
         </div>
