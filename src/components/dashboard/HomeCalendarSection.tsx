@@ -59,7 +59,7 @@ export default function HomeCalendarSection() {
   const navigate = useNavigate();
   const { can } = useAuth();
   const orgId = useAuthStore((s) => s.currentCampusId);
-  const userId = useAuthStore((s) => s.user?.id ?? null);
+  const userId = useAuthStore((s) => s.profile?.id ?? null);
   const memberships = useAuthStore((s) => s.memberships);
   const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
   const system = useActiveYearSystem(orgId);

@@ -37,6 +37,7 @@ const TD =
 
 export default function AnnualPlanDocument(p: AnnualPlanProps) {
   const { tx, pick } = useT();
+  const org = useReportOrg();
   const [withCal, setWithCal] = useState(true);
   const planned = p.units.reduce((s, u) => s + u.plannedLh, 0);
   const draftCount = p.units.filter((u) => u.status === "draft").length;
