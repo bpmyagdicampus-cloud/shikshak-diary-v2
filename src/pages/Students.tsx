@@ -379,22 +379,6 @@ export default function Students() {
             <h1 className="page-title">{header.title}</h1>
             <p className="helper mt-0.5">{header.desc}</p>
           </div>
-          {canEdit && activeTab === "list" && (
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={doExport} disabled={filtered.length === 0} className="btn-ghost btn-sm">
-                <Download className="h-4 w-4" aria-hidden="true" />
-                {tx("Excel export", "Export Excel")}
-              </button>
-              <button type="button" onClick={() => { setChecked(null); setImportOpen(true); }} className="btn-ghost btn-sm">
-                <Upload className="h-4 w-4" aria-hidden="true" />
-                {tx("Excel import", "Import Excel")}
-              </button>
-              <button type="button" onClick={() => navigate("/students?tab=add")} className="btn btn-sm">
-                <UserPlus className="h-4 w-4" aria-hidden="true" />
-                {tx("नयाँ विद्यार्थी", "Add Student")}
-              </button>
-            </div>
-          )}
         </div>
       )}
 
