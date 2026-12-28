@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useT } from "../../lib/i18n";
-import { X, CalendarDays } from "lucide-react";
+import { X } from "lucide-react";
 import { adIsoToBs, bsToAdIso, toNepaliDigits } from "../../lib/dates";
 import { addDays, daysBetween, todayIso, weekdayOf, type CalEvent } from "../../lib/calendarDays";
 import { tithiName } from "../../lib/tithi";
@@ -35,6 +36,15 @@ export default function CalendarGrid({ events, weeklyOff, system, compact = fals
     return { y: d.getFullYear(), m: d.getMonth() + 1 };
   });
   const [picked, setPicked] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!picked) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPicked(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [picked]);
 
   const { cells, leading, label, subLabel, monthIsos } = useMemo(() => {
     let firstIso: string;
@@ -120,18 +130,17 @@ export default function CalendarGrid({ events, weeklyOff, system, compact = fals
   const pickedCell = picked ? cells.find((c) => c.iso === picked) ?? null : null;
   const fmtPrimary = (n: number) => (system === "bs" && lang === "ne" ? toNepaliDigits(n) : String(n));
   const fmtSecondary = (n: number) => (system === "ad" && lang === "ne" ? toNepaliDigits(n) : String(n));
-  const WEEK_FULL_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-  const weekdayLabel = (dow: number) => [tx("आइतबार", "Sunday"), tx("सोमबार", "Monday"), tx("मंगलबार", "Tuesday"), tx("बुधबार", "Wednesday"), tx("बिहीबार", "Thursday"), tx("शुक्रबार", "Friday"), tx("शनिबार", "Saturday")][dow] ?? "";
-  const formatBsFull = (iso: string) => {
+  const formatAdPopup = (iso: string) => {
+    const [y, m, d] = iso.split("-");
+    const dow = weekdayOf(iso);
+    const shortDays = [tx("\u0906\u0907\u0924", "Sun"), tx("\u0938\u094b\u092e", "Mon"), tx("\u092e\u0902\u0917\u0932", "Tue"), tx("\u092c\u0941\u0927", "Wed"), tx("\u092c\u093f\u0939\u0940", "Thu"), tx("\u0936\u0941\u0915\u094d\u0930", "Fri"), tx("\u0936\u0928\u093f", "Sat")];
+    return `${shortDays[dow] ?? ""} · ${d}/${m}/${y} AD`;
+  };
+  const formatBsPopupTitle = (iso: string) => {
     const [y, m, d] = adIsoToBs(iso).split("-").map(Number);
     const mo = BS_MONTHS[m - 1];
-    const dow = weekdayOf(iso);
-    if (lang === "ne") return `${toNepaliDigits(y)} ${mo.ne} ${toNepaliDigits(d)}, ${weekdayLabel(dow)}`;
-    return `${mo.en} ${d}, ${y}, ${WEEK_FULL_EN[dow]}`;
-  };
-  const formatAdFull = (iso: string) => {
-    const dow = weekdayOf(iso);
-    return `${iso}, ${WEEK_FULL_EN[dow]}`;
+    if (lang === "ne") return `${mo.ne} ${toNepaliDigits(d)}, ${toNepaliDigits(y)}`;
+    return `${mo.en} ${d}, ${y}`;
   };
 
   return (
@@ -249,71 +258,70 @@ export default function CalendarGrid({ events, weeklyOff, system, compact = fals
         {system === "bs" ? tx("ठूलो अङ्क: BS गते · सानो अङ्क: AD गते", "Large: BS day · Small: AD day") : tx("ठूलो अङ्क: AD गते · सानो अङ्क: BS गते", "Large: AD day · Small: BS day")}
       </p>
 
-      {pickedCell && (
-        <div
-          role="region"
-          aria-label={tx("दिनको विवरण", "Day details")}
-          className="rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50/70 via-white to-slate-50 p-4 shadow-sm dark:border-indigo-500/40 dark:from-indigo-950/35 dark:via-slate-900 dark:to-slate-900"
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-2.5">
-              <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
-                <CalendarDays className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <div className="min-w-0">
-                <p className="text-base font-bold text-slate-900 dark:text-slate-100">{formatBsFull(pickedCell.iso)}</p>
-                <p className="mt-0.5 text-xs text-slate-600 num dark:text-slate-400">
-                  {tx("ई.सं.", "AD")}: {formatAdFull(pickedCell.iso)}
+      {pickedCell &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={tx("दिनको विवरण", "Day details")}
+            onClick={() => setPicked(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-[1px]"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="relative w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+            >
+              <button
+                type="button"
+                onClick={() => setPicked(null)}
+                aria-label={tx("बन्द गर्नुहोस्", "Close")}
+                className="absolute right-3.5 top-3.5 flex h-8 w-8 items-center justify-center rounded-full border border-slate-300 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+
+              <div className="pr-8 text-center">
+                <h3 className="text-base font-bold text-slate-900 sm:text-lg dark:text-slate-100">
+                  {tx("दिनको विवरण", "Day Details")} — {formatBsPopupTitle(pickedCell.iso)}
+                </h3>
+                <p className="mt-1 text-xs font-medium text-slate-500 num dark:text-slate-400">
+                  {formatAdPopup(pickedCell.iso)} · {tithiName(pickedCell.iso, lang)}
                 </p>
+                {pickedCell.weekly && (
+                  <span className="mt-2 inline-flex rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                    {tx("साप्ताहिक बिदा", "Weekly off")}
+                  </span>
+                )}
+              </div>
+
+              <div className="mt-4 max-h-[60vh] space-y-2.5 overflow-y-auto border-t border-slate-100 pt-4 dark:border-slate-800">
+                {pickedCell.events.length === 0 ? (
+                  <p className="py-2 text-sm text-slate-600 dark:text-slate-400">
+                    {tx("यस दिन कुनै विशेष कार्यक्रम तोकिएको छैन।", "No special event is scheduled for this day.")}
+                  </p>
+                ) : (
+                  pickedCell.events.map((e) => {
+                    const t = toneOf([e], false);
+                    return (
+                      <div key={e.id} className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-700 dark:bg-slate-800/70">
+                        <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${t === "holiday" ? "bg-rose-500" : t === "exam" ? "bg-amber-400" : t === "dept" ? "bg-violet-500" : "bg-indigo-600"}`} aria-hidden="true" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{e.title}</p>
+                          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                            {e.teachingOff ? tx("पठनपाठन बन्द", "No teaching") : tx("पठनपाठन चालू", "Teaching on")}
+                            {e.campusOpen ? ` · ${tx("कार्यालय खुला", "Office open")}` : ""}
+                          </p>
+                          {e.description && <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{e.description}</p>}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setPicked(null)}
-              aria-label={tx("बन्द गर्नुहोस्", "Close")}
-              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-            <span className="rounded-full border border-indigo-200/80 bg-white px-3 py-1 font-medium text-indigo-700 dark:border-indigo-500/40 dark:bg-slate-800 dark:text-indigo-300">
-              {tx("तिथी", "Tithi")}: {tithiName(pickedCell.iso, lang)}
-            </span>
-            {pickedCell.weekly && (
-              <span className="rounded-full bg-rose-100 px-3 py-1 font-medium text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
-                {tx("साप्ताहिक बिदा", "Weekly off")}
-              </span>
-            )}
-          </div>
-
-          <div className="mt-3 space-y-2">
-            {pickedCell.events.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-slate-200 bg-white/70 px-3 py-2.5 text-sm text-slate-600 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-400">
-                {tx("यस दिन कुनै विशेष कार्यक्रम वा बिदा तोकिएको छैन।", "No special event or holiday is scheduled for this day.")}
-              </p>
-            ) : (
-              pickedCell.events.map((e) => {
-                const t = toneOf([e], false);
-                return (
-                  <div key={e.id} className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-800/70">
-                    <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${t === "holiday" ? "bg-rose-500" : t === "exam" ? "bg-amber-400" : t === "dept" ? "bg-violet-500" : "bg-indigo-600"}`} aria-hidden="true" />
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-slate-900 dark:text-slate-100">{e.title}</p>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                        {e.teachingOff ? tx("पठनपाठन बन्द", "No teaching") : tx("पठनपाठन चालू", "Teaching on")}
-                        {e.campusOpen ? ` · ${tx("कार्यालय खुला", "Office open")}` : ""}
-                      </p>
-                      {e.description && <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{e.description}</p>}
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

@@ -60,7 +60,8 @@ export default function DepartmentQaa() {
   const { can } = useAuth();
   const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
   const org = useReportOrg();
-  const campusName = org ? pick(org.name, org.name_en) : useAuthStore((s) => s.campuses.find((c) => c.id === s.currentCampusId)?.name ?? "");
+  const fallbackCampusName = useAuthStore((s) => s.campuses.find((c) => c.id === s.currentCampusId)?.name ?? "");
+  const campusName = org ? pick(org.name, org.name_en) : fallbackCampusName;
   const qaa = useDepartmentQaa();
 
   const canManage = can.campusAdmin || can.deptHead || can.superAdmin;
