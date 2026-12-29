@@ -66,7 +66,7 @@ export default function StudentImportModal({
           </label>
           <select
             id="imp-class"
-            className="input w-full"
+            className={`input w-full ${!selectedClassId ? "border-amber-400 ring-1 ring-amber-200" : ""}`}
             value={selectedClassId}
             onChange={(e) => onClassChange(e.target.value)}
           >
@@ -134,6 +134,11 @@ export default function StudentImportModal({
 
       {checked && (
         <>
+          {!selectedClassId && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+              {tx("पहिले माथि '1. कक्षा छनोट गर्नुहोस्' बाट कक्षा छान्नुहोस् — त्यसपछि सबै मान्य पङ्क्ति स्वतः हरियो हुनेछन्।", "Please choose a class in '1. Select Class' above — all valid rows will automatically turn OK.")}
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="body-text" role="status">
               {tx(`${valid} मान्य पङ्क्ति`, `${valid} valid row(s)`)}
