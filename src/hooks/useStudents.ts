@@ -63,6 +63,8 @@ interface RowDb {
   photo_data_url?: string | null;
 }
 
+export interface ImportTarget { classId: string; sectionId: string | null }
+
 export interface ImportChecked { row: ImportRow; error: string | null }
 
 function composeFullName(d: StudentDraft): string {
@@ -406,7 +408,9 @@ export function useStudents() {
     await refresh();
   };
 
-  const prepareImport = async (file: File): Promise<ImportChecked[]> => {
+  const normKey = (v: string) => v.replace(/\s+/g, " ").trim().toLowerCase();
+
+  const prepareImport = async (file: File, target?: ImportTarget): Promise<ImportChecked[]> => {
     const rowsIn = await parseStudentFile(file);
     const existing = new Map<string, Set<string>>();
     const sr = await supabase.from("section_students").select("section_id,students(roll_no)");
@@ -418,14 +422,23 @@ export function useStudents() {
     const seen = new Set<string>();
     return rowsIn.map((row) => {
       let error: string | null = null;
-      const cls = activeClasses.find((c) => c.name.trim().toLowerCase() === row.className.trim().toLowerCase());
+      const cls = target?.classId
+        ? activeClasses.find((c) => c.id === target.classId)
+        : activeClasses.find((c) => normKey(c.name) === normKey(row.className));
       if (!row.name) error = "name";
       else if (!cls) error = `class:${row.className || "—"}`;
       else {
         const secs = activeSections.filter((s) => s.class_id === cls.id);
-        const sec = row.sectionName ? secs.find((s) => s.name.trim().toLowerCase() === row.sectionName.trim().toLowerCase()) : secs.length === 1 ? secs[0] : undefined;
-        if (!sec) error = "section";
-        else if (row.rollNo) {
+        const sec = target?.sectionId
+          ? secs.find((s) => s.id === target.sectionId)
+          : secs.length === 1
+            ? secs[0]
+            : row.sectionName
+              ? secs.find((s) => normKey(s.name) === normKey(row.sectionName))
+              : undefined;
+        // यदि कक्षामा ० सेक्सन छ भने छनोट अनिवार्य छैन (import हुँदा स्वतः "A" बन्छ)
+        if (secs.length > 1 && !sec) error = "section";
+        else if (sec && row.rollNo) {
           const key = `${sec.id}|${row.rollNo}`;
           if (existing.get(sec.id)?.has(row.rollNo) || seen.has(key)) error = "roll";
           seen.add(key);
@@ -435,7 +448,7 @@ export function useStudents() {
     });
   };
 
-  const runImport = async (valid: ImportChecked[]): Promise<number> => {
+  const runImport = async (valid: ImportChecked[], target?: ImportTarget): Promise<number> => {
     if (!orgId) return 0;
     const { data } = await supabase.from("students").select("student_code").eq("org_id", orgId);
     let n = asRows<{ student_code: string }>(data).reduce((m, r) => Math.max(m, Number(r.student_code.replace(/\D/g, "")) || 0), 0);
@@ -447,6 +460,7 @@ export function useStudents() {
       org_id: orgId,
       student_code: codes[i],
       full_name: row.name,
+      reg_no: row.codeNumber || null,
       first_name: row.firstName || null,
       middle_name: row.middleName || null,
       last_name: row.lastName || null,
@@ -455,6 +469,7 @@ export function useStudents() {
       emis_code: row.emisCode || null,
       gender: row.gender || null,
       dob_bs: row.dobBs || null,
+      dob_ad: row.dobAd || null,
       blood_group: row.bloodGroup || null,
       ethnicity: row.ethnicity || null,
       nationality: row.nationality || "Nepali",
@@ -493,12 +508,40 @@ export function useStudents() {
     if (ins.error) throw new Error(ins.error.message);
     const toInsert = toInsertBase;
     const byCode = new Map(asRows<{ id: string; student_code: string }>(ins.data).map((x) => [x.student_code, x.id]));
-    const links = valid.map(({ row }, i) => {
-      const cls = activeClasses.find((c) => c.name.trim().toLowerCase() === row.className.trim().toLowerCase())!;
+
+    // सेक्सन नभएको कक्षाका लागि स्वतः "A" सेक्सन बनाउने (एक पटक मात्र)
+    const defaultSectionByClass = new Map<string, string>();
+    const links: { section_id: string; student_id: string }[] = [];
+    for (let i = 0; i < valid.length; i++) {
+      const row = valid[i].row;
+      const cls = target?.classId
+        ? activeClasses.find((c) => c.id === target.classId)!
+        : activeClasses.find((c) => normKey(c.name) === normKey(row.className))!;
       const secs = activeSections.filter((s) => s.class_id === cls.id);
-      const sec = row.sectionName ? secs.find((s) => s.name.trim().toLowerCase() === row.sectionName.trim().toLowerCase())! : secs[0];
-      return { section_id: sec.id, student_id: byCode.get(toInsert[i].student_code)! };
-    });
+      let sectionId = target?.sectionId
+        ? secs.find((s) => s.id === target.sectionId)?.id
+        : secs.length === 1
+          ? secs[0].id
+          : row.sectionName
+            ? secs.find((s) => normKey(s.name) === normKey(row.sectionName))?.id
+            : secs[0]?.id;
+      if (!sectionId) {
+        let cached = defaultSectionByClass.get(cls.id);
+        if (!cached) {
+          const created = await supabase
+            .from("sections")
+            .insert({ org_id: orgId, class_id: cls.id, name: "A" })
+            .select("id")
+            .single();
+          if (created.error || !created.data) throw new Error(created.error?.message || "Could not create default section");
+          cached = (created.data as { id: string }).id;
+          defaultSectionByClass.set(cls.id, cached);
+        }
+        sectionId = cached;
+      }
+      links.push({ section_id: sectionId, student_id: byCode.get(toInsert[i].student_code)! });
+    }
+
     const link = await supabase.from("section_students").insert(links);
     if (link.error) throw new Error(link.error.message);
     await refresh();

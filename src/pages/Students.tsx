@@ -71,6 +71,9 @@ export default function Students() {
   const [viewRow, setViewRow] = useState<StudentRow | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [checked, setChecked] = useState<ImportChecked[] | null>(null);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importClassId, setImportClassId] = useState("");
+  const [importSectionId, setImportSectionId] = useState("");
   const [busy, setBusy] = useState(false);
   const [formErr, setFormErr] = useState<Record<string, string>>({});
 
@@ -284,12 +287,42 @@ export default function Students() {
     return ok;
   };
 
-  const pickFile = async (file: File) => {
+  const makeTarget = (cid: string, sid: string) =>
+    cid ? { classId: cid, sectionId: sid || null } : undefined;
+
+  const revalidateImport = async (file: File | null, cid: string, sid: string) => {
+    if (!file) return;
     try {
-      setChecked(await s.prepareImport(file));
+      setChecked(await s.prepareImport(file, makeTarget(cid, sid)));
     } catch {
       toast.error(tx("फाइल पढ्न सकिएन। Excel वा CSV छान्नुहोस्।", "Could not read the file. Choose an Excel or CSV file."));
     }
+  };
+
+  const pickFile = async (file: File) => {
+    setImportFile(file);
+    await revalidateImport(file, importClassId, importSectionId);
+  };
+
+  const handleImportClassChange = (cid: string) => {
+    setImportClassId(cid);
+    const secs = cid ? s.activeSections.filter((sec) => sec.class_id === cid) : [];
+    const autoSec = secs.length === 1 ? secs[0].id : "";
+    setImportSectionId(autoSec);
+    void revalidateImport(importFile, cid, autoSec);
+  };
+
+  const handleImportSectionChange = (sid: string) => {
+    setImportSectionId(sid);
+    void revalidateImport(importFile, importClassId, sid);
+  };
+
+  const openImportModal = () => {
+    setChecked(null);
+    setImportFile(null);
+    setImportClassId("");
+    setImportSectionId("");
+    setImportOpen(true);
   };
 
   const runImport = async () => {
@@ -297,10 +330,11 @@ export default function Students() {
     const valid = checked.filter((x) => !x.error);
     setBusy(true);
     try {
-      const n = await s.runImport(valid);
+      const n = await s.runImport(valid, makeTarget(importClassId, importSectionId));
       toast.success(tx(`${n} विद्यार्थी आयात भयो`, `${n} student(s) imported`));
       void logAudit({ action: "import", entityType: "student", entityId: null, summary: `${n} student(s) imported from Excel` });
       setChecked(null);
+      setImportFile(null);
       setImportOpen(false);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Import failed");
@@ -406,7 +440,7 @@ export default function Students() {
           years={s.years}
           classes={s.classes}
           sections={s.sections}
-          onOpenImport={() => { setChecked(null); setImportOpen(true); }}
+          onOpenImport={openImportModal}
           saving={busy}
           errors={formErr}
           onSave={saveAddTab}
@@ -431,7 +465,7 @@ export default function Students() {
             canExport={filtered.length > 0}
             onShowList={() => void s.reload()}
             onAddStudent={() => navigate("/students?tab=add")}
-            onImport={() => { setChecked(null); setImportOpen(true); }}
+            onImport={openImportModal}
             onExport={doExport}
           />
 
@@ -578,10 +612,16 @@ export default function Students() {
         open={importOpen}
         checked={checked}
         busy={busy}
+        classes={s.activeClasses}
+        sections={s.activeSections}
+        selectedClassId={importClassId}
+        selectedSectionId={importSectionId}
+        onClassChange={handleImportClassChange}
+        onSectionChange={handleImportSectionChange}
         onPick={(f) => void pickFile(f)}
         onRun={() => void runImport()}
         onTemplate={downloadStudentTemplate}
-        onClose={() => { setImportOpen(false); setChecked(null); }}
+        onClose={() => { setImportOpen(false); setChecked(null); setImportFile(null); }}
       />
     </div>
   );
