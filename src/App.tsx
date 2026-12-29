@@ -33,6 +33,7 @@ const DepartmentQaa = lazy(() => import("./pages/DepartmentQaa"));
 const Notices = lazy(() => import("./pages/Notices"));
 const ResourcesHub = lazy(() => import("./pages/ResourcesHub"));
 const TeacherGrowth = lazy(() => import("./pages/TeacherGrowth"));
+const QrCheckIn = lazy(() => import("./pages/QrCheckIn"));
 
 function Loading() {
   const { t } = useT();
@@ -83,6 +84,7 @@ export default function App() {
     <Routes>
       <Route path="/login" element={session ? <Navigate to="/" replace /> : <Login />} />
       <Route path="/reset-password" element={<ResetPassword />} />
+      <Route path="/qr" element={<QrCheckIn />} />
       <Route
         element={
           <RequireAuth>
