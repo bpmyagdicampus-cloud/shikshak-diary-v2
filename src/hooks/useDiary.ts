@@ -18,7 +18,7 @@ export const CLASS_ACTIVITIES: { code: string; ne: string; en: string }[] = [
   { code: "P", ne: "प्रस्तुति", en: "Presentation" },
   { code: "Q", ne: "क्विज", en: "Quiz" },
   { code: "OQ", ne: "मौखिक प्रश्न", en: "Oral question" },
-  { code: "SA", ne: "विद्यार्थी क्रियाकलाप", en: "Student activity" },
+  { code: "CW", ne: "कक्षाकार्य", en: "Class work" },
   { code: "Dm", ne: "प्रदर्शन", en: "Demonstration" },
   { code: "PW", ne: "परियोजना कार्य", en: "Project work" },
   { code: "CT", ne: "कक्षा परीक्षा", en: "Class test" },
@@ -26,6 +26,15 @@ export const CLASS_ACTIVITIES: { code: string; ne: string; en: string }[] = [
   { code: "F", ne: "पृष्ठपोषण", en: "Feedback" },
 ];
 export const MAX_LH = 12;
+
+export type NotHeldReason = "Program" | "Exam" | "Student Absent" | "Teacher Absent";
+
+export const NOT_HELD_REASONS: { code: NotHeldReason; ne: string; en: string; allowAttendance: boolean }[] = [
+  { code: "Program", ne: "कार्यक्रम (Program)", en: "Program", allowAttendance: true },
+  { code: "Exam", ne: "परीक्षा (Exam)", en: "Exam", allowAttendance: true },
+  { code: "Student Absent", ne: "विद्यार्थी अनुपस्थित", en: "Student Absent", allowAttendance: false },
+  { code: "Teacher Absent", ne: "शिक्षक अनुपस्थित", en: "Teacher Absent", allowAttendance: false },
+];
 
 /* ------------------------------------------------------------------ */
 /* Types                                                               */
@@ -90,6 +99,9 @@ export interface DiaryDraft {
   /* हाजिरी लिइयो भए: विद्यार्थी id → उपस्थित? */
   attendance: Record<string, boolean>;
   attendanceTaken: boolean;
+  classHeld?: boolean;
+  notHeldReason?: NotHeldReason | "";
+  notHeldNote?: string;
 }
 
 interface CsRow {
@@ -179,7 +191,7 @@ export function validateDraft(d: DiaryDraft): DiaryErrorKey | null {
   const today = todayIso();
   if (iso > today) return "future_date";
   if (!isEditable(iso, today)) return "outside_window";
-  if (!Number.isFinite(d.lh) || d.lh <= 0 || d.lh > MAX_LH) return "bad_lh";
+  if (!Number.isFinite(d.lh) || d.lh < 0 || d.lh > MAX_LH) return "bad_lh";
   if (d.totalStudents < 0 || d.presentCount < 0 || d.absentCount < 0) return "bad_counts";
   if (d.presentCount + d.absentCount > d.totalStudents) return "bad_present";
   return null;
