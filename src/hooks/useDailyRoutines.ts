@@ -124,6 +124,7 @@ export interface RoutineEntry {
   teacher_name: string;
   is_force_override: boolean;
   override_reason: string;
+  days_of_week: number[] | null;
 }
 
 export interface RoutineDraft {
@@ -149,8 +150,10 @@ export interface RoutineDraft {
 }
 
 export interface SaveEntryInput {
+  id?: string;
   rowId: string;
   slotId: string;
+  daysOfWeek?: number[] | null;
   classSubjectId: string | null;
   teacherUserId: string | null;
   subjectName: string;
@@ -571,6 +574,7 @@ export function useDailyRoutines() {
                 teacher_name: e.teacher_name ?? "",
                 is_force_override: Boolean(e.is_force_override),
                 override_reason: e.override_reason ?? "",
+                days_of_week: Array.isArray(e.days_of_week) && e.days_of_week.length > 0 ? e.days_of_week.map(Number) : null,
               })),
             );
           }
@@ -1140,7 +1144,11 @@ export function useDailyRoutines() {
 
   const saveEntry = async (input: SaveEntryInput): Promise<string | null> => {
     if (!selectedId) return "Select a routine first";
-    const existing = entries.find((e) => e.row_id === input.rowId && e.slot_id === input.slotId);
+    const targetId = input.id || (
+      !input.daysOfWeek || input.daysOfWeek.length === 0
+        ? entries.find((e) => e.row_id === input.rowId && e.slot_id === input.slotId && (!e.days_of_week || e.days_of_week.length === 0))?.id
+        : undefined
+    );
     const base = {
       routine_id: selectedId,
       row_id: input.rowId,
@@ -1150,31 +1158,50 @@ export function useDailyRoutines() {
       room_no: input.roomNo.trim(),
       teacher_name: input.teacherName.trim(),
     };
-    const extended = {
+    const extendedNoDays = {
       ...base,
       class_subject_id: input.classSubjectId || null,
       teacher_user_id: input.teacherUserId || null,
       is_force_override: input.isForceOverride,
       override_reason: input.overrideReason.trim(),
     };
-    let { error: err } = existing
-      ? await supabase.from("daily_routine_entries").update(extended).eq("id", existing.id)
+    const extended = {
+      ...extendedNoDays,
+      days_of_week: input.daysOfWeek && input.daysOfWeek.length > 0 ? input.daysOfWeek : null,
+    };
+    let { error: err } = targetId
+      ? await supabase.from("daily_routine_entries").update(extended).eq("id", targetId)
       : await supabase.from("daily_routine_entries").insert(extended);
     if (err && /column .* does not exist/i.test(err.message)) {
-      const retry = existing
-        ? await supabase.from("daily_routine_entries").update(base).eq("id", existing.id)
-        : await supabase.from("daily_routine_entries").insert(base);
-      err = retry.error;
+      const retry1 = targetId
+        ? await supabase.from("daily_routine_entries").update(extendedNoDays).eq("id", targetId)
+        : await supabase.from("daily_routine_entries").insert(extendedNoDays);
+      err = retry1.error;
+      if (err && /column .* does not exist/i.test(err.message)) {
+        const retry2 = targetId
+          ? await supabase.from("daily_routine_entries").update(base).eq("id", targetId)
+          : await supabase.from("daily_routine_entries").insert(base);
+        err = retry2.error;
+      }
     }
     if (err) return err.message;
     await loadAll();
     return null;
   };
 
-  const clearEntry = async (rowId: string, slotId: string): Promise<string | null> => {
-    const existing = entries.find((e) => e.row_id === rowId && e.slot_id === slotId);
-    if (!existing) return null;
-    const { error: err } = await supabase.from("daily_routine_entries").delete().eq("id", existing.id);
+  const clearEntry = async (rowId: string, slotId: string, entryId?: string): Promise<string | null> => {
+    if (entryId) {
+      const { error: err } = await supabase.from("daily_routine_entries").delete().eq("id", entryId);
+      if (err) return err.message;
+      await loadAll();
+      return null;
+    }
+    const matching = entries.filter((e) => e.row_id === rowId && e.slot_id === slotId);
+    if (matching.length === 0) return null;
+    const { error: err } = await supabase
+      .from("daily_routine_entries")
+      .delete()
+      .in("id", matching.map((m) => m.id));
     if (err) return err.message;
     await loadAll();
     return null;

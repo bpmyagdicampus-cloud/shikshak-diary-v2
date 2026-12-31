@@ -1,6 +1,7 @@
 import { Fragment, useMemo } from "react";
 import { useT } from "../../lib/i18n";
 import type { DailyRoutine, RoutineEntry, RoutineRow, RoutineSlot } from "../../hooks/useDailyRoutines";
+import { entryMatchesDay, formatDaysBadge, ROUTINE_WEEKDAYS } from "../../lib/routineDays";
 import { ReportLetterhead, useReportOrg } from "../reports/ReportLetterhead";
 
 interface Props {
@@ -10,6 +11,7 @@ interface Props {
   rows: RoutineRow[];
   entries: RoutineEntry[];
   yearFilter: string;
+  dayFilter?: number | null;
   editable?: boolean;
   onEditCell?: (row: RoutineRow, slot: RoutineSlot) => void;
 }
@@ -21,10 +23,11 @@ export default function RoutinePrintMatrix({
   rows,
   entries,
   yearFilter,
+  dayFilter = null,
   editable = false,
   onEditCell,
 }: Props) {
-  const { tx, pick } = useT();
+  const { tx, lang, pick } = useT();
   const org = useReportOrg();
 
   const visibleRows = useMemo(() => {
@@ -34,11 +37,25 @@ export default function RoutinePrintMatrix({
 
   const hasGroups = useMemo(() => visibleRows.some((r) => r.group_label.trim().length > 0), [visibleRows]);
 
-  const entryMap = useMemo(() => {
-    const m = new Map<string, RoutineEntry>();
-    entries.forEach((e) => m.set(`${e.row_id}|${e.slot_id}`, e));
+  // एउटै (row, slot) कोठामा १ (Fixed) वा बहु-बार (Day-wise) प्रविष्टिहरू समूहबद्ध गर्ने
+  const entryListMap = useMemo(() => {
+    const m = new Map<string, RoutineEntry[]>();
+    for (const e of entries) {
+      if (dayFilter !== null && !entryMatchesDay(e.days_of_week, dayFilter)) continue;
+      const key = `${e.row_id}|${e.slot_id}`;
+      const list = m.get(key) ?? [];
+      list.push(e);
+      m.set(key, list);
+    }
+    for (const list of m.values()) {
+      list.sort((a, b) => {
+        const da = a.days_of_week?.[0] ?? -1;
+        const db = b.days_of_week?.[0] ?? -1;
+        return da - db;
+      });
+    }
     return m;
-  }, [entries]);
+  }, [entries, dayFilter]);
 
   // Pre-compute rowSpan for consecutive rows with the same year_label
   const yearSpans = useMemo(() => {
@@ -63,6 +80,11 @@ export default function RoutinePrintMatrix({
     { key: "teacher_name" as const, ne: "शिक्षक", en: "Teacher" },
   ];
 
+  const dayFilterLabel =
+    dayFilter !== null && ROUTINE_WEEKDAYS[dayFilter]
+      ? tx(`बार: ${ROUTINE_WEEKDAYS[dayFilter].ne}`, `Day: ${ROUTINE_WEEKDAYS[dayFilter].en}`)
+      : "";
+
   return (
     <div className="print-sheet report-sheet routine-print-sheet rounded-xl border border-slate-300 border-t-4 border-t-indigo-600 bg-white p-4 text-slate-900 shadow-sm dark:border-slate-700 dark:bg-white dark:text-slate-900 sm:p-6 print:rounded-none print:border-0 print:p-0 print:shadow-none">
       {/* Official Letterhead (exact Monthly Report format with logo) */}
@@ -74,7 +96,11 @@ export default function RoutinePrintMatrix({
         campusWebsite={org?.website ?? undefined}
         campusLogo={org?.logo_url ?? undefined}
         title={`${routine.title}${routine.academic_year_label ? ` ${routine.academic_year_label}` : ""}`}
-        metaLine={[routine.faculty_label, yearFilter ? tx(`कक्षा: ${yearFilter}`, `Class / Year: ${yearFilter}`) : ""].filter(Boolean).join(" · ") || undefined}
+        metaLine={[
+          routine.faculty_label,
+          yearFilter ? tx(`कक्षा: ${yearFilter}`, `Class / Year: ${yearFilter}`) : "",
+          dayFilterLabel,
+        ].filter(Boolean).join(" · ") || undefined}
       />
 
       {/* Main Routine Matrix Table */}
@@ -165,13 +191,12 @@ export default function RoutinePrintMatrix({
                             }
                             return null;
                           }
-                          const entry = entryMap.get(`${row.id}|${slot.id}`);
-                          const val = entry ? entry[dl.key] : "";
+                          const cellEntries = entryListMap.get(`${row.id}|${slot.id}`) ?? [];
                           return (
                             <td
                               key={slot.id}
                               onClick={editable && onEditCell ? () => onEditCell(row, slot) : undefined}
-                              className={`border border-slate-900 px-2 py-1 whitespace-nowrap ${
+                              className={`border border-slate-900 px-1.5 py-1 ${
                                 dl.key === "subject_name" ? "font-semibold" : ""
                               } ${
                                 editable && onEditCell
@@ -180,7 +205,34 @@ export default function RoutinePrintMatrix({
                               }`}
                               title={editable ? tx("सम्पादन गर्न क्लिक गर्नुहोस्", "Click to edit") : undefined}
                             >
-                              {val || ""}
+                              {cellEntries.length === 0 ? (
+                                ""
+                              ) : cellEntries.length === 1 ? (
+                                <span>
+                                  {dl.key === "subject_name" && dayFilter === null && formatDaysBadge(cellEntries[0].days_of_week, lang) && (
+                                    <span className="mr-1 inline-block rounded bg-indigo-50 px-1 text-[9.5px] font-bold text-indigo-800 print:border print:border-slate-500 print:bg-transparent print:text-slate-900">
+                                      {formatDaysBadge(cellEntries[0].days_of_week, lang)}
+                                    </span>
+                                  )}
+                                  {cellEntries[0][dl.key] || ""}
+                                </span>
+                              ) : (
+                                <div className="divide-y divide-slate-300">
+                                  {cellEntries.map((ce) => {
+                                    const badge = dayFilter === null ? formatDaysBadge(ce.days_of_week, lang) : "";
+                                    return (
+                                      <div key={ce.id} className="py-0.5 first:pt-0 last:pb-0">
+                                        {dl.key === "subject_name" && badge && (
+                                          <span className="mr-1 inline-block rounded bg-indigo-50 px-1 text-[9.5px] font-bold text-indigo-800 print:border print:border-slate-500 print:bg-transparent print:text-slate-900">
+                                            {badge}:
+                                          </span>
+                                        )}
+                                        <span>{ce[dl.key] || "—"}</span>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
                             </td>
                           );
                         })}

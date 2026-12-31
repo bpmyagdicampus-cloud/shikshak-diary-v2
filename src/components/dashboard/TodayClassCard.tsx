@@ -21,6 +21,7 @@ import { useT } from "../../lib/i18n";
 import { asRows } from "../../lib/crud";
 import { todayIso } from "../../lib/calendarDays";
 import { toNepaliDigits } from "../../lib/dates";
+import { entryMatchesDay } from "../../lib/routineDays";
 
 interface ScheduledClassItem {
   id: string;
@@ -147,7 +148,7 @@ export default function TodayClassCard() {
       const baseCols = "id,routine_id,row_id,slot_id,class_subject_id,subject_name,code_no,room_no,teacher_name,teacher_user_id";
       const firstRes = await supabase
         .from("daily_routine_entries")
-        .select(`${baseCols},online_link`)
+        .select(`${baseCols},online_link,days_of_week`)
         .in("routine_id", rIds);
 
       let rawEntries: unknown = firstRes.data;
@@ -182,9 +183,11 @@ export default function TodayClassCard() {
         teacher_name: string;
         teacher_user_id?: string | null;
         online_link?: string | null;
+        days_of_week?: number[] | null;
       };
 
-      let entries = asRows<EntryRow>(rawEntries).filter((e) => e.subject_name.trim().length > 0);
+      const todayDow = new Date().getDay();
+      let entries = asRows<EntryRow>(rawEntries).filter((e) => e.subject_name.trim().length > 0 && entryMatchesDay(e.days_of_week, todayDow));
 
       // Filter relevant classes for teacher vs student
       const myName = (profile?.full_name ?? "").trim().toLowerCase();

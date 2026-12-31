@@ -17,6 +17,7 @@ import { useT } from "../../lib/i18n";
 import { useAuthStore } from "../../lib/store";
 import DateField, { formatYyMmDd } from "../common/DateField";
 import TimeTemplatesModal from "./TimeTemplatesModal";
+import { daysOverlap, formatDaysBadge, normalizeDays, ROUTINE_WEEKDAYS } from "../../lib/routineDays";
 import {
   detectOrgClashes,
   makeTeacherInitials,
@@ -65,7 +66,7 @@ interface Props {
   ) => Promise<string | null>;
   onDeleteRow: (id: string) => Promise<string | null>;
   onSaveEntry: (input: SaveEntryInput) => Promise<string | null>;
-  onClearEntry: (rowId: string, slotId: string) => Promise<string | null>;
+  onClearEntry: (rowId: string, slotId: string, entryId?: string) => Promise<string | null>;
 }
 
 export default function RoutineSmartBuilder({
@@ -112,6 +113,9 @@ export default function RoutineSmartBuilder({
   // Cell editor modal
   const [editing, setEditing] = useState<{ row: RoutineRow; slot: RoutineSlot } | null>(null);
   const [cellCsId, setCellCsId] = useState("");
+  const [cellEntryId, setCellEntryId] = useState<string | null>(null);
+  const [cellFixed, setCellFixed] = useState(true);
+  const [cellDays, setCellDays] = useState<number[]>([]);
   const [cellSubject, setCellSubject] = useState("");
   const [cellCode, setCellCode] = useState("");
   const [cellRoom, setCellRoom] = useState("");
@@ -139,16 +143,25 @@ export default function RoutineSmartBuilder({
     [sections, rowClassId],
   );
 
-  const entryMap = useMemo(() => {
-    const m = new Map<string, RoutineEntry>();
-    entries.forEach((e) => m.set(`${e.row_id}|${e.slot_id}`, e));
+  const entriesByCell = useMemo(() => {
+    const m = new Map<string, RoutineEntry[]>();
+    entries.forEach((e) => {
+      const k = `${e.row_id}|${e.slot_id}`;
+      const list = m.get(k) ?? [];
+      list.push(e);
+      m.set(k, list);
+    });
+    for (const list of m.values()) {
+      list.sort((a, b) => (a.days_of_week?.[0] ?? -1) - (b.days_of_week?.[0] ?? -1));
+    }
     return m;
   }, [entries]);
 
-  const openEditor = (row: RoutineRow, slot: RoutineSlot) => {
-    if (slot.is_break) return;
-    const ex = entryMap.get(`${row.id}|${slot.id}`);
-    setEditing({ row, slot });
+  const loadEntryIntoForm = (row: RoutineRow, ex?: RoutineEntry) => {
+    setCellEntryId(ex?.id ?? null);
+    const norm = normalizeDays(ex?.days_of_week);
+    setCellFixed(!norm);
+    setCellDays(norm ?? []);
     setCellCsId(ex?.class_subject_id ?? "");
     setCellSubject(ex?.subject_name ?? "");
     setCellCode(ex?.code_no ?? "");
@@ -157,6 +170,29 @@ export default function RoutineSmartBuilder({
     setCellTeacherName(ex?.teacher_name ?? "");
     setForceOverride(Boolean(ex?.is_force_override));
     setOverrideReason(ex?.override_reason ?? "");
+  };
+
+  const openEditor = (row: RoutineRow, slot: RoutineSlot) => {
+    if (slot.is_break) return;
+    const list = entriesByCell.get(`${row.id}|${slot.id}`) ?? [];
+    setEditing({ row, slot });
+    loadEntryIntoForm(row, list[0]);
+  };
+
+  const editingCellEntries = useMemo(() => {
+    if (!editing) return [];
+    return entriesByCell.get(`${editing.row.id}|${editing.slot.id}`) ?? [];
+  }, [editing, entriesByCell]);
+
+  const cellDayConflict = useMemo(() => {
+    if (!editing) return false;
+    const draftDays = cellFixed ? null : normalizeDays(cellDays);
+    if (!cellFixed && !draftDays) return false;
+    return editingCellEntries.some((other) => other.id !== cellEntryId && daysOverlap(other.days_of_week, draftDays));
+  }, [editing, editingCellEntries, cellEntryId, cellFixed, cellDays]);
+
+  const toggleDay = (dayId: number) => {
+    setCellDays((prev) => (prev.includes(dayId) ? prev.filter((d) => d !== dayId) : [...prev, dayId].sort((a, b) => a - b)));
   };
 
   // STRICT subject filtering: ONLY subjects belonging to this exact class/year (program + year/sem)!
@@ -217,10 +253,20 @@ export default function RoutineSmartBuilder({
       toast.error(tx("समय जुधेको छ! जबरजस्ती सेभ गर्न तलको Force Save विकल्पमा चेक गर्नुहोस्।", "Schedule clash detected! Check Force Save below to override."));
       return;
     }
+    if (!cellFixed && cellDays.length === 0) {
+      toast.error(tx("कम्तीमा एउटा बार छान्नुहोस् वा 'सबै बार फिक्स' मा टिक लगाउनुहोस्।", "Select at least one weekday or check 'Fixed (All Days)'."));
+      return;
+    }
+    if (cellDayConflict) {
+      toast.error(tx("यो पिरियडमा छानिएको बार अर्को विषयसँग जुधेको छ। फरक बार छान्नुहोस्।", "Selected day overlaps with another subject in this period. Pick non-overlapping days."));
+      return;
+    }
     setSavingCell(true);
     const err = await onSaveEntry({
+      id: cellEntryId ?? undefined,
       rowId: editing.row.id,
       slotId: editing.slot.id,
+      daysOfWeek: cellFixed ? null : normalizeDays(cellDays),
       classSubjectId: cellCsId || null,
       teacherUserId: cellTeacherId || null,
       subjectName: cellSubject,
@@ -269,7 +315,7 @@ export default function RoutineSmartBuilder({
               <button
                 type="button"
                 onClick={() => setTemplatesOpen(true)}
-                className="inline-flex items-center gap-1 rounded-lg border border-indigo-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-700 shadow-xs hover:bg-indigo-600 hover:text-white dark:border-indigo-700 dark:bg-slate-900 dark:text-indigo-300"
+                className="inline-flex items-center gap-1 rounded-lg border border-indigo-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-700 shadow-sm hover:bg-indigo-600 hover:text-white dark:border-indigo-700 dark:bg-slate-900 dark:text-indigo-300"
               >
                 <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
                 {tx("समय टेम्प्लेट सेटिङ", "Time Settings")}
@@ -516,15 +562,16 @@ export default function RoutineSmartBuilder({
                       </div>
                     );
                   }
-                  const entry = entryMap.get(`${row.id}|${slot.id}`);
-                  const filled = Boolean(entry && (entry.subject_name || entry.teacher_name));
+                  const cellEntries = entriesByCell.get(`${row.id}|${slot.id}`) ?? [];
+                  const filled = cellEntries.length > 0;
+                  const anyOverride = cellEntries.some((ce) => ce.is_force_override);
                   return (
                     <button
                       key={slot.id}
                       type="button"
                       onClick={() => openEditor(row, slot)}
                       className={`group flex flex-col justify-between rounded-xl border p-2.5 text-left transition-all ${
-                        entry?.is_force_override
+                        anyOverride
                           ? "border-amber-400 bg-amber-50/60 hover:border-amber-500 dark:border-amber-700 dark:bg-amber-950/30"
                           : filled
                           ? "border-indigo-200 bg-white hover:border-indigo-400 hover:shadow-sm dark:border-slate-700 dark:bg-slate-900"
@@ -533,22 +580,34 @@ export default function RoutineSmartBuilder({
                     >
                       <div className="flex items-center justify-between gap-1 text-[10px] font-semibold text-slate-500">
                         <span>{slot.label || "P"} · {slot.time_range}</span>
-                        {entry?.is_force_override && (
-                          <span className="rounded bg-amber-200 px-1 py-0.5 text-[9px] font-bold text-amber-900" title={entry.override_reason}>
-                            {tx("ओभरराइड", "Override")}
+                        {cellEntries.length > 1 && (
+                          <span className="rounded bg-indigo-100 px-1 py-0.5 text-[9px] font-bold text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200">
+                            {tx(`${cellEntries.length} बार`, `${cellEntries.length} days`)}
                           </span>
                         )}
                       </div>
-                      {filled && entry ? (
-                        <div className="mt-1.5 space-y-0.5">
-                          <div className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
-                            {entry.subject_name || "—"}
-                            {entry.code_no && <span className="ml-1 font-normal text-slate-500">({entry.code_no})</span>}
-                          </div>
-                          <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300">
-                            <span className="truncate font-medium text-indigo-700 dark:text-indigo-300">{entry.teacher_name || "—"}</span>
-                            {entry.room_no && <span className="ml-1 shrink-0 text-[10px] text-slate-500">R:{entry.room_no}</span>}
-                          </div>
+                      {filled ? (
+                        <div className="mt-1.5 divide-y divide-slate-100 dark:divide-slate-800">
+                          {cellEntries.map((ce) => {
+                            const badge = formatDaysBadge(ce.days_of_week, lang);
+                            return (
+                              <div key={ce.id} className="space-y-0.5 py-1 first:pt-0 last:pb-0">
+                                <div className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
+                                  {badge && (
+                                    <span className="mr-1 rounded bg-indigo-50 px-1 py-0.5 text-[9.5px] font-semibold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300">
+                                      {badge}
+                                    </span>
+                                  )}
+                                  {ce.subject_name || "—"}
+                                  {ce.code_no && <span className="ml-1 font-normal text-slate-500">({ce.code_no})</span>}
+                                </div>
+                                <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300">
+                                  <span className="truncate font-medium text-indigo-700 dark:text-indigo-300">{ce.teacher_name || "—"}</span>
+                                  {ce.room_no && <span className="ml-1 shrink-0 text-[10px] text-slate-500">R:{ce.room_no}</span>}
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
                       ) : (
                         <div className="mt-2 text-center text-[11px] text-slate-400 group-hover:text-indigo-600">
@@ -576,7 +635,7 @@ export default function RoutineSmartBuilder({
 
       {/* ATTRACTIVE PERIOD ASSIGNMENT MODAL */}
       {editing && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
           <form onSubmit={handleSaveCell} className="max-h-[92vh] w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
             {/* Branded Modal Header */}
             <div className="flex items-start justify-between bg-gradient-to-r from-indigo-600 to-indigo-700 px-5 py-4 text-white">
@@ -600,6 +659,97 @@ export default function RoutineSmartBuilder({
             </div>
 
             <div className="max-h-[70vh] space-y-4 overflow-y-auto p-5">
+              {/* Multi-day Entry Switcher for this Period */}
+              {editingCellEntries.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-2 dark:border-slate-700 dark:bg-slate-800/60">
+                  {editingCellEntries.map((ce) => {
+                    const badge = formatDaysBadge(ce.days_of_week, lang) || tx("फिक्स", "Fixed");
+                    const active = cellEntryId === ce.id;
+                    return (
+                      <button
+                        key={ce.id}
+                        type="button"
+                        onClick={() => loadEntryIntoForm(editing.row, ce)}
+                        className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                          active
+                            ? "bg-indigo-600 text-white"
+                            : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-indigo-50 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700"
+                        }`}
+                      >
+                        {badge} · {ce.subject_name || "—"}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCellEntryId(null);
+                      setCellFixed(false);
+                      const used = new Set(editingCellEntries.flatMap((x) => x.days_of_week ?? []));
+                      const remaining = [0, 1, 2, 3, 4, 5].filter((d) => !used.has(d));
+                      setCellDays(remaining.length > 0 ? remaining : []);
+                      setCellCsId("");
+                      setCellSubject("");
+                      setCellCode("");
+                      setCellRoom(editing.row.default_room || "");
+                      setCellTeacherId("");
+                      setCellTeacherName("");
+                      setForceOverride(false);
+                      setOverrideReason("");
+                    }}
+                    className={`rounded-lg border border-dashed px-2.5 py-1 text-xs font-semibold transition ${
+                      cellEntryId === null
+                        ? "border-indigo-600 bg-indigo-50 text-indigo-700"
+                        : "border-slate-300 text-indigo-600 hover:border-indigo-400 hover:bg-indigo-50/60"
+                    }`}
+                  >
+                    + {tx("अर्को बारको विषय थप्नुहोस्", "Add another day")}
+                  </button>
+                </div>
+              )}
+
+              {/* Fixed vs Day-wise Selector */}
+              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3 dark:border-slate-700 dark:bg-slate-800/40">
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100">
+                  <input
+                    type="checkbox"
+                    checked={cellFixed}
+                    onChange={(e) => {
+                      setCellFixed(e.target.checked);
+                      if (!e.target.checked && cellDays.length === 0) setCellDays([0, 1, 2]);
+                    }}
+                    className="h-4 w-4 rounded accent-indigo-600"
+                  />
+                  {tx("सबै बार फिक्स (Fixed — हरेक दिन यही विषय)", "Fixed — All Days (same subject every day)")}
+                </label>
+                {!cellFixed && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {ROUTINE_WEEKDAYS.map((wd) => {
+                      const active = cellDays.includes(wd.id);
+                      return (
+                        <button
+                          key={wd.id}
+                          type="button"
+                          onClick={() => toggleDay(wd.id)}
+                          className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                            active
+                              ? "bg-indigo-600 text-white"
+                              : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-indigo-50 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700"
+                          }`}
+                        >
+                          {lang === "ne" ? wd.ne : wd.en}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {cellDayConflict && (
+                  <p className="text-[11px] font-medium text-rose-600">
+                    {tx("चेतावनी: छानिएको बार यसै पिरियडको अर्को विषयसँग जुधेको छ।", "Warning: Selected day overlaps with another subject in this period.")}
+                  </p>
+                )}
+              </div>
+
               {/* Strictly filtered Subject Picker */}
               <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3.5 dark:border-indigo-900/60 dark:bg-indigo-950/20">
                 <label className="text-xs font-semibold text-indigo-900 dark:text-indigo-200">
@@ -722,7 +872,7 @@ export default function RoutineSmartBuilder({
                 type="button"
                 className="btn-ghost text-xs text-rose-600"
                 onClick={async () => {
-                  const err = await onClearEntry(editing.row.id, editing.slot.id);
+                  const err = await onClearEntry(editing.row.id, editing.slot.id, cellEntryId ?? undefined);
                   if (err) toast.error(err);
                   else { toast.success(tx("खाली गरियो", "Cleared")); setEditing(null); }
                 }}

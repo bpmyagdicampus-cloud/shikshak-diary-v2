@@ -4,6 +4,7 @@ import { supabase } from "../../lib/supabase";
 import { useAuthStore } from "../../lib/store";
 import { useT } from "../../lib/i18n";
 import { asRows } from "../../lib/crud";
+import { entryMatchesDay } from "../../lib/routineDays";
 
 interface RoutineSlotItem {
   id: string;
@@ -47,15 +48,24 @@ export default function TeacherRoutineStrip({ onQuickLog }: Props) {
       const rIds = routines.map((r) => r.id);
       const rMap = new Map(routines.map((r) => [r.id, r.program_name]));
 
-      const eRes = await supabase
+      let eRes = await supabase
         .from("daily_routine_entries")
-        .select("id,routine_id,row_id,slot_id,class_subject_id,subject_name,room_no")
+        .select("id,routine_id,row_id,slot_id,class_subject_id,subject_name,room_no,days_of_week")
         .in("routine_id", rIds)
         .eq("teacher_user_id", userId);
+      if (eRes.error) {
+        const fb = await supabase
+          .from("daily_routine_entries")
+          .select("id,routine_id,row_id,slot_id,class_subject_id,subject_name,room_no")
+          .in("routine_id", rIds)
+          .eq("teacher_user_id", userId);
+        eRes = fb as typeof eRes;
+      }
       if (eRes.error || !eRes.data?.length) {
         if (!cancelled) setItems([]);
         return;
       }
+      const todayDow = new Date().getDay();
       const entries = asRows<{
         id: string;
         routine_id: string;
@@ -64,7 +74,12 @@ export default function TeacherRoutineStrip({ onQuickLog }: Props) {
         class_subject_id: string | null;
         subject_name: string;
         room_no: string;
-      }>(eRes.data);
+        days_of_week?: number[] | null;
+      }>(eRes.data).filter((e) => entryMatchesDay(e.days_of_week, todayDow));
+      if (!entries.length) {
+        if (!cancelled) setItems([]);
+        return;
+      }
 
       const [sRes, rowRes] = await Promise.all([
         supabase.from("daily_routine_slots").select("id,time_range,slot_order").in("id", Array.from(new Set(entries.map((e) => e.slot_id)))),
@@ -113,7 +128,7 @@ export default function TeacherRoutineStrip({ onQuickLog }: Props) {
             type="button"
             disabled={!item.classSubjectId}
             onClick={() => item.classSubjectId && onQuickLog(item.classSubjectId)}
-            className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-left text-xs shadow-xs transition-all hover:border-indigo-400 hover:bg-indigo-50 disabled:cursor-default disabled:opacity-75 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
+            className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-left text-xs shadow-sm transition-all hover:border-indigo-400 hover:bg-indigo-50 disabled:cursor-default disabled:opacity-75 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
           >
             <div>
               <div className="font-bold text-indigo-700 dark:text-indigo-300">{item.timeRange}</div>

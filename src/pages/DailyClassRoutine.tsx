@@ -21,6 +21,7 @@ import { useAuthStore } from "../lib/store";
 import { downloadWord, downloadExcel, type ExportTable } from "../lib/exporters";
 import DateField, { formatYyMmDd } from "../components/common/DateField";
 import RoutinePrintMatrix from "../components/routine/RoutinePrintMatrix";
+import { entryMatchesDay, formatDaysBadge, ROUTINE_WEEKDAYS } from "../lib/routineDays";
 import RoutineSmartBuilder from "../components/routine/RoutineSmartBuilder";
 import {
   DEFAULT_ROUTINE_NOTE,
@@ -57,6 +58,7 @@ export default function DailyClassRoutine() {
 
   const [mode, setMode] = useState<"view" | "build" | "teachers">("view");
   const [yearFilter, setYearFilter] = useState("");
+  const [dayFilter, setDayFilter] = useState<number | null>(null);
   const [teacherFilter, setTeacherFilter] = useState("");
 
   // Create / Edit Routine Header Modal
@@ -325,9 +327,16 @@ export default function DailyClassRoutine() {
         row.group_label || "—",
         ...rt.slots.map((s) => {
           if (s.is_break) return s.label || "Break";
-          const e = rt.entries.find((x) => x.row_id === row.id && x.slot_id === s.id);
-          if (!e || (!e.subject_name && !e.code_no && !e.teacher_name)) return "—";
-          return [e.subject_name, e.code_no ? `Code:${e.code_no}` : "", e.room_no ? `R:${e.room_no}` : "", e.teacher_name].filter(Boolean).join(" | ");
+          const list = rt.entries.filter((x) => x.row_id === row.id && x.slot_id === s.id && (dayFilter === null || entryMatchesDay(x.days_of_week, dayFilter)));
+          if (list.length === 0) return "—";
+          return list
+            .map((e) => {
+              const badge = dayFilter === null ? formatDaysBadge(e.days_of_week, lang) : "";
+              const info = [e.subject_name, e.code_no ? `Code:${e.code_no}` : "", e.room_no ? `R:${e.room_no}` : "", e.teacher_name].filter(Boolean).join(" | ");
+              return badge ? `[${badge}] ${info}` : info;
+            })
+            .filter(Boolean)
+            .join(" / ") || "—";
         }),
         row.effective_from || activeRoutine?.effective_from || "—",
       ]),
@@ -403,17 +412,30 @@ export default function DailyClassRoutine() {
         </select>
 
         {activeRoutine && mode === "view" && (
-          <select
-            className="field w-40 py-1.5 text-xs"
-            value={yearFilter}
-            onChange={(e) => setYearFilter(e.target.value)}
-            aria-label={tx("कक्षा छान्नुहोस्", "Filter by class/year")}
-          >
-            <option value="">{tx("सबै कक्षाहरू", "All classes")}</option>
-            {yearOptions.map((y) => (
-              <option key={y} value={y}>{y}</option>
-            ))}
-          </select>
+          <>
+            <select
+              className="field w-40 py-1.5 text-xs"
+              value={yearFilter}
+              onChange={(e) => setYearFilter(e.target.value)}
+              aria-label={tx("कक्षा छान्नुहोस्", "Filter by class/year")}
+            >
+              <option value="">{tx("सबै कक्षाहरू", "All classes")}</option>
+              {yearOptions.map((y) => (
+                <option key={y} value={y}>{y}</option>
+              ))}
+            </select>
+            <select
+              className="field w-40 py-1.5 text-xs"
+              value={dayFilter === null ? "" : String(dayFilter)}
+              onChange={(e) => setDayFilter(e.target.value === "" ? null : Number(e.target.value))}
+              aria-label={tx("बार छान्नुहोस्", "Filter by weekday")}
+            >
+              <option value="">{tx("सबै बार (संयुक्त)", "All days (Compact)")}</option>
+              {ROUTINE_WEEKDAYS.map((wd) => (
+                <option key={wd.id} value={wd.id}>{lang === "ne" ? wd.ne : wd.en}</option>
+              ))}
+            </select>
+          </>
         )}
 
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
@@ -480,6 +502,7 @@ export default function DailyClassRoutine() {
             rows={rt.rows}
             entries={rt.entries}
             yearFilter={yearFilter}
+            dayFilter={dayFilter}
             editable={false}
           />
         ) : (
@@ -576,7 +599,7 @@ export default function DailyClassRoutine() {
 
       {/* ATTRACTIVE CREATE / EDIT ROUTINE HEADER MODAL */}
       {routineModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs print:hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm print:hidden">
           <form onSubmit={handleSaveRoutine} className="max-h-[92vh] w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
             <div className="flex items-start justify-between bg-gradient-to-r from-indigo-600 to-indigo-700 px-5 py-4 text-white">
               <div className="flex items-center gap-3">
@@ -730,7 +753,7 @@ export default function DailyClassRoutine() {
 
       {/* COPY ROUTINE TO ANOTHER YEAR / SEASON / SHIFT MODAL */}
       {copyModalOpen && activeRoutine && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs print:hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm print:hidden">
           <form onSubmit={handleConfirmCopy} className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
             <div className="flex items-center justify-between bg-gradient-to-r from-indigo-600 to-indigo-700 px-5 py-3.5 text-white">
               <h3 className="flex items-center gap-2 text-sm font-bold">

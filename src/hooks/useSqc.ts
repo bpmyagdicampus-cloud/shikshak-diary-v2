@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { useAuthStore } from "../lib/store";
 import { asRows } from "../lib/crud";
+import { entryMatchesDay } from "../lib/routineDays";
 import { parseSlotSpan } from "../lib/routineHelpers";
 
 export type TeacherStatus = "taught" | "not_taught" | "substitute" | "holiday" | "cancelled";
@@ -431,6 +432,7 @@ export function useSqc() {
             }>(rowRes.data).map((r) => [r.id, r]),
           );
 
+          const todayDow = new Date().getDay();
           const cards: RoutinePeriodCard[] = [];
           asRows<{
             row_id: string;
@@ -440,7 +442,8 @@ export function useSqc() {
             code_no: string;
             room_no: string;
             teacher_name: string;
-          }>(eRes.data).forEach((e) => {
+            days_of_week?: number[] | null;
+          }>(eRes.data).filter((e) => entryMatchesDay(e.days_of_week, todayDow)).forEach((e) => {
             const rw = rowLookup.get(e.row_id);
             const sl = slotLookup.get(e.slot_id);
             if (!rw || !sl || !e.subject_name.trim()) return;
