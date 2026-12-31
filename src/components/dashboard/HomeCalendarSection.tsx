@@ -15,6 +15,7 @@ interface TaggedCalEvent extends CalEvent {
   source: "campus" | "dept";
   departmentId?: string | null;
   deptLabel?: string | null;
+  classId?: string | null;
   classLabel?: string | null;
 }
 
@@ -66,6 +67,7 @@ export default function HomeCalendarSection() {
 
   const [events, setEvents] = useState<TaggedCalEvent[]>([]);
   const [myDeptIds, setMyDeptIds] = useState<string[]>([]);
+  const [myClassIds, setMyClassIds] = useState<string[]>([]);
   const [scope, setScope] = useState<"all" | "campus" | "dept">("all");
   const [showAllDepts, setShowAllDepts] = useState(false);
   const [weeklyOff, setWeeklyOff] = useState<number[]>([6]);
@@ -119,6 +121,7 @@ export default function HomeCalendarSection() {
 
     // Resolve all departments this user belongs to (membership + teaching classes + enrolled student section)
     const resolvedDepts = new Set<string>(membershipDeptIds);
+    const resolvedClasses = new Set<string>();
     for (const cs of asRows<{ class_id: string | null }>(teachCsRes.data)) {
       if (cs.class_id) {
         const dId = classDeptMap.get(cs.class_id);
@@ -135,6 +138,7 @@ export default function HomeCalendarSection() {
         const secRes = await supabase.from("sections").select("class_id").in("id", secIds);
         for (const sec of asRows<{ class_id: string | null }>(secRes.data)) {
           if (sec.class_id) {
+            resolvedClasses.add(sec.class_id);
             const dId = classDeptMap.get(sec.class_id);
             if (dId) resolvedDepts.add(dId);
           }
@@ -142,6 +146,7 @@ export default function HomeCalendarSection() {
       }
     }
     setMyDeptIds(Array.from(resolvedDepts));
+    setMyClassIds(Array.from(resolvedClasses));
 
     let rawData: unknown = evRes.data;
     if (evRes.error) {
@@ -201,6 +206,7 @@ export default function HomeCalendarSection() {
             source: "dept",
             departmentId: deptId,
             deptLabel: deptId ? (deptLabelMap.get(deptId) ?? null) : null,
+            classId: d.class_id ?? null,
             classLabel: d.class_id ? (classMap.get(d.class_id) ?? null) : tx("सबै कक्षा", "All classes"),
           };
         });
@@ -229,18 +235,22 @@ export default function HomeCalendarSection() {
 
   const today = todayIso();
 
-  // Default department-scoped visibility: dept events show only to teachers/students of that department
+  // Default department-scoped visibility (विद्यार्थीले क्याम्पस + आफ्नै विभाग + आफ्नै कक्षाका मात्र इभेन्ट देख्छन्)
   const deptScopedEvents = useMemo(() => {
     const deptSet = new Set(myDeptIds);
+    const classSet = new Set(myClassIds);
+    const isStudentOnly = can.student && !isCampusAdmin && !can.deptHead && !can.teacher;
     return events.filter((e) => {
       if (e.source === "campus") return true;
       if (isCampusAdmin && showAllDepts) return true;
-      if (deptSet.size > 0) return Boolean(e.departmentId && deptSet.has(e.departmentId));
-      // If a campus admin has no specific department membership, allow viewing all depts;
-      // teachers/students without a matching department do not see other departments' events.
+      if (deptSet.size > 0) {
+        if (!e.departmentId || !deptSet.has(e.departmentId)) return false;
+        if (isStudentOnly && e.classId && classSet.size > 0 && !classSet.has(e.classId)) return false;
+        return true;
+      }
       return isCampusAdmin;
     });
-  }, [events, myDeptIds, isCampusAdmin, showAllDepts]);
+  }, [events, myDeptIds, myClassIds, isCampusAdmin, showAllDepts, can.student, can.deptHead, can.teacher]);
 
   const filteredEvents = useMemo(
     () => (scope === "all" ? deptScopedEvents : deptScopedEvents.filter((e) => e.source === scope)),

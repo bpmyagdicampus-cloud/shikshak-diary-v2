@@ -9,12 +9,14 @@ import {
   FileText,
   Presentation,
   Video,
+  Headphones,
   HelpCircle,
   Layers,
   Trash2,
   X,
   Check,
   Building2,
+  Upload,
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "../lib/supabase";
@@ -25,7 +27,7 @@ import { asRows } from "../lib/crud";
 import { enqueueOfflineItem } from "../lib/offlineSync";
 import { useReportOrg } from "../components/reports/ReportLetterhead";
 
-type ResourceType = "pdf" | "slides" | "video" | "question_bank" | "lesson_plan" | "other";
+type ResourceType = "pdf" | "audio" | "slides" | "video" | "question_bank" | "lesson_plan" | "other";
 
 interface ResourceRow {
   id: string;
@@ -43,9 +45,12 @@ interface ResourceRow {
   created_at: string;
 }
 
+const OTHER_SUBJECT_VALUE = "__other__";
+
 const normalizeUrl = (raw: string) => {
   const s = raw.trim();
   if (!s) return "";
+  if (/^data:/i.test(s)) return s;
   return /^https?:\/\//i.test(s) ? s : `https://${s}`;
 };
 
@@ -60,18 +65,25 @@ export default function ResourcesHub() {
 
   const [tab, setTab] = useState<"campus" | "shared" | "qbank">("campus");
   const [typeFilter, setTypeFilter] = useState<string>("all");
+  const [subjectFilter, setSubjectFilter] = useState<string>("all");
   const [search, setSearch] = useState("");
   const [items, setItems] = useState<ResourceRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [sqlMissing, setSqlMissing] = useState(false);
 
+  // शिक्षकका विषयहरू (आफ्नो विषय छान्न + नभएको खण्डमा Other)
+  const [mySubjects, setMySubjects] = useState<string[]>([]);
+
   const [formOpen, setFormOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [uploadingPdf, setUploadingPdf] = useState(false);
   const [title, setTitle] = useState("");
   const [resourceType, setResourceType] = useState<ResourceType>("pdf");
-  const [subjectName, setSubjectName] = useState("");
+  const [selectedSubject, setSelectedSubject] = useState("");
+  const [customSubjectName, setCustomSubjectName] = useState("");
   const [unitLabel, setUnitLabel] = useState("");
   const [resourceUrl, setResourceUrl] = useState("");
+  const [pdfFileName, setPdfFileName] = useState("");
   const [description, setDescription] = useState("");
   const [isShared, setIsShared] = useState(false);
 
@@ -102,14 +114,59 @@ export default function ResourcesHub() {
     void load();
   }, [load]);
 
+  // शिक्षकलाई असाइन भएका विषयहरू लोड गर्ने (एडमिन/हेडका लागि क्याम्पसका विषयहरू)
+  useEffect(() => {
+    if (!orgId || !canAdd) {
+      setMySubjects([]);
+      return;
+    }
+    let alive = true;
+    (async () => {
+      const q = supabase
+        .from("class_subjects")
+        .select("teacher_user_id,subjects(name,name_en),classes(name,name_en)")
+        .eq("org_id", orgId);
+      const res = can.campusAdmin || can.deptHead || can.superAdmin
+        ? await q
+        : await q.eq("teacher_user_id", userId ?? "");
+      if (!alive || res.error) return;
+      const names = new Set<string>();
+      for (const row of asRows<{
+        subjects: { name: string; name_en: string | null } | null;
+        classes: { name: string; name_en: string | null } | null;
+      }>(res.data)) {
+        const sub = row.subjects ? pick(row.subjects.name, row.subjects.name_en) : "";
+        const cls = row.classes ? pick(row.classes.name, row.classes.name_en) : "";
+        const label = [cls, sub].filter(Boolean).join(" · ");
+        if (label) names.add(label);
+      }
+      setMySubjects(Array.from(names).sort((a, b) => a.localeCompare(b)));
+    })();
+    return () => { alive = false; };
+  }, [orgId, userId, canAdd, can.campusAdmin, can.deptHead, can.superAdmin, pick]);
+
   const typeMeta: Record<ResourceType, { label: string; icon: typeof FileText; tone: string }> = {
     pdf: { label: tx("PDF / नोट्स", "PDF / Notes"), icon: FileText, tone: "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300" },
+    audio: { label: tx("अडियो (Audio)", "Audio"), icon: Headphones, tone: "bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300" },
     slides: { label: tx("स्लाइड (PPT)", "Slides (PPT)"), icon: Presentation, tone: "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300" },
     video: { label: tx("भिडियो पाठ", "Video Lesson"), icon: Video, tone: "bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300" },
     question_bank: { label: tx("प्रश्नबैंक", "Question Bank"), icon: HelpCircle, tone: "bg-violet-50 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300" },
     lesson_plan: { label: tx("पाठ योजना", "Lesson Plan"), icon: Layers, tone: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300" },
     other: { label: tx("अन्य सामग्री", "Other"), icon: BookOpen, tone: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300" },
   };
+
+  // फिल्टर बारमा उपलब्ध सबै विषयहरूको सूची (शिक्षक र विद्यार्थी दुवैका लागि)
+  const availableSubjects = useMemo(() => {
+    const s = new Set<string>();
+    items.forEach((it) => {
+      if (tab === "campus" && it.org_id !== orgId) return;
+      if (tab === "shared" && !it.is_shared) return;
+      if (tab === "qbank" && it.resource_type !== "question_bank") return;
+      const name = it.subject_name.trim();
+      if (name) s.add(name);
+    });
+    return Array.from(s).sort((a, b) => a.localeCompare(b));
+  }, [items, tab, orgId]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -118,21 +175,70 @@ export default function ResourcesHub() {
       if (tab === "shared" && !it.is_shared) return false;
       if (tab === "qbank" && it.resource_type !== "question_bank") return false;
       if (typeFilter !== "all" && it.resource_type !== typeFilter) return false;
+      if (subjectFilter !== "all" && it.subject_name.trim().toLowerCase() !== subjectFilter.toLowerCase()) return false;
       if (!q) return true;
       return `${it.title} ${it.subject_name} ${it.unit_label} ${it.author_name} ${it.campus_name} ${it.description}`
         .toLowerCase()
         .includes(q);
     });
-  }, [items, tab, orgId, typeFilter, search]);
+  }, [items, tab, orgId, typeFilter, subjectFilter, search]);
 
   const resetForm = () => {
     setTitle("");
     setResourceType(tab === "qbank" ? "question_bank" : "pdf");
-    setSubjectName("");
+    setSelectedSubject(mySubjects[0] ?? OTHER_SUBJECT_VALUE);
+    setCustomSubjectName("");
     setUnitLabel("");
     setResourceUrl("");
+    setPdfFileName("");
     setDescription("");
     setIsShared(tab === "shared");
+  };
+
+  const handlePdfUpload = async (file: File) => {
+    if (!orgId) return;
+    if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+      toast.error(tx("कृपया PDF फाइल मात्र छान्नुहोस्।", "Please choose a PDF file only."));
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error(tx("PDF फाइल 5 MB भन्दा सानो हुनुपर्छ। ठूलो फाइलको Drive लिंक राख्नुहोस्।", "PDF must be under 5 MB. Use a Drive link for larger files."));
+      return;
+    }
+    setUploadingPdf(true);
+    try {
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const path = `${orgId}/${Date.now()}_${safeName}`;
+      const up = await supabase.storage.from("resources").upload(path, file, {
+        contentType: "application/pdf",
+        upsert: false,
+      });
+      if (!up.error) {
+        const pub = supabase.storage.from("resources").getPublicUrl(path);
+        setResourceUrl(pub.data.publicUrl);
+        setPdfFileName(file.name);
+        toast.success(tx("PDF फाइल अपलोड भयो।", "PDF file uploaded."));
+      } else {
+        // यदि Storage bucket सेट नभएको भए 1.5 MB सम्मको PDF सुरक्षित data URL मा राख्ने
+        if (file.size <= 1.5 * 1024 * 1024) {
+          const dataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ""));
+            reader.onerror = () => reject(new Error("read error"));
+            reader.readAsDataURL(file);
+          });
+          setResourceUrl(dataUrl);
+          setPdfFileName(file.name);
+          toast.success(tx("PDF फाइल जोडियो (सेभ गर्नुहोस्)।", "PDF attached — click Save."));
+        } else {
+          toast.error(tx("PDF अपलोड गर्न Supabase 'resources' bucket आवश्यक छ वा Drive लिंक राख्नुहोस्।", "Supabase 'resources' bucket is needed for large PDFs, or paste a Drive link."));
+        }
+      }
+    } catch {
+      toast.error(tx("PDF फाइल पढ्न सकिएन।", "Could not read PDF file."));
+    } finally {
+      setUploadingPdf(false);
+    }
   };
 
   const handleSave = async (e: FormEvent) => {
@@ -143,6 +249,11 @@ export default function ResourcesHub() {
       return;
     }
 
+    const finalSubject =
+      selectedSubject === OTHER_SUBJECT_VALUE
+        ? customSubjectName.trim() || tx("अन्य (Other)", "Other")
+        : selectedSubject.trim();
+
     const payload = {
       org_id: orgId,
       author_user_id: userId,
@@ -150,7 +261,7 @@ export default function ResourcesHub() {
       campus_name: org ? pick(org.name, org.name_en) : "",
       title: title.trim(),
       resource_type: resourceType,
-      subject_name: subjectName.trim(),
+      subject_name: finalSubject,
       unit_label: unitLabel.trim(),
       description: description.trim(),
       resource_url: normalizeUrl(resourceUrl),
@@ -175,7 +286,7 @@ export default function ResourcesHub() {
     setBusy(false);
 
     if (error) {
-      toast.error(tx("सेभ गर्न सकिएन (v34 SQL रन भएको छ कि जाँच गर्नुहोस्)।", "Could not save (check if v34 SQL migration is applied)."));
+      toast.error(tx("सेभ गर्न सकिएन (v34/v55 SQL रन भएको छ कि जाँच गर्नुहोस्)।", "Could not save (check if v34/v55 SQL migration is applied)."));
       return;
     }
     toast.success(tx("पाठ्यसामग्री सुरक्षित गरियो।", "Teaching resource saved."));
@@ -215,7 +326,7 @@ export default function ResourcesHub() {
             {tx("पाठ्यसामग्री र शेयरिङ हब", "Resources & Sharing Hub")}
           </h1>
           <p className="helper mt-1">
-            {tx("एकाइ अनुसार PDF, स्लाइड, भिडियो, प्रश्नबैंक र अन्तर-क्याम्पस शैक्षिक आदान-प्रदान।", "Unit-wise PDFs, slides, videos, question bank & opt-in inter-campus sharing.")}
+            {tx("विषयगत PDF, अडियो, भिडियो, स्लाइड (PPT), प्रश्नबैंक र अन्तर-क्याम्पस शैक्षिक आदान-प्रदान।", "Subject-wise PDFs, audio, video, slides (PPT), question bank & inter-campus sharing.")}
           </p>
         </div>
         {canAdd && (
@@ -237,7 +348,7 @@ export default function ResourcesHub() {
       <div className="tab-bar border-b border-slate-200 pb-2 dark:border-slate-800">
         <button
           type="button"
-          onClick={() => setTab("campus")}
+          onClick={() => { setTab("campus"); setSubjectFilter("all"); }}
           className={tab === "campus" ? "btn btn-sm whitespace-nowrap" : "btn-ghost btn-sm whitespace-nowrap"}
         >
           <Lock className="h-3.5 w-3.5" aria-hidden="true" />
@@ -245,7 +356,7 @@ export default function ResourcesHub() {
         </button>
         <button
           type="button"
-          onClick={() => setTab("shared")}
+          onClick={() => { setTab("shared"); setSubjectFilter("all"); }}
           className={tab === "shared" ? "btn btn-sm whitespace-nowrap" : "btn-ghost btn-sm whitespace-nowrap"}
         >
           <Globe className="h-3.5 w-3.5" aria-hidden="true" />
@@ -253,7 +364,7 @@ export default function ResourcesHub() {
         </button>
         <button
           type="button"
-          onClick={() => setTab("qbank")}
+          onClick={() => { setTab("qbank"); setSubjectFilter("all"); }}
           className={tab === "qbank" ? "btn btn-sm whitespace-nowrap" : "btn-ghost btn-sm whitespace-nowrap"}
         >
           <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
@@ -263,7 +374,7 @@ export default function ResourcesHub() {
 
       {sqlMissing && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200">
-          {tx("पाठ्यसामग्री हब सक्रिय गर्न Supabase SQL Editor मा v34 migration (20261222000016_v34_resources_and_cpd_portfolio.sql) रन गर्नुहोस्।", "Run the v34 SQL migration (20261222000016_v34_resources_and_cpd_portfolio.sql) in Supabase SQL Editor to activate the Resources Hub.")}
+          {tx("पाठ्यसामग्री हब सक्रिय गर्न Supabase SQL Editor मा v34 र v55 migration रन गर्नुहोस्।", "Run the v34 and v55 SQL migrations in Supabase SQL Editor to activate the Resources Hub.")}
         </div>
       )}
 
@@ -291,16 +402,78 @@ export default function ResourcesHub() {
               </select>
             </div>
             <div>
-              <label className="field-label">{tx("विषय / कार्यक्रम", "Subject / Program")}</label>
-              <input className="field" value={subjectName} onChange={(e) => setSubjectName(e.target.value)} placeholder={tx("जस्तै: BBS 2nd · Economics", "e.g. BBS 2nd · Economics")} />
+              <label className="field-label">{tx("विषय छनोट (वा Other)", "Select Subject (or Other)")}</label>
+              <select
+                className="field"
+                value={selectedSubject}
+                onChange={(e) => setSelectedSubject(e.target.value)}
+              >
+                {mySubjects.map((sub) => (
+                  <option key={sub} value={sub}>{sub}</option>
+                ))}
+                <option value={OTHER_SUBJECT_VALUE}>{tx("अन्य (Other)", "Other")}</option>
+              </select>
             </div>
-            <div>
-              <label className="field-label">{tx("एकाइ / अध्याय", "Unit / Chapter")}</label>
-              <input className="field" value={unitLabel} onChange={(e) => setUnitLabel(e.target.value)} placeholder={tx("जस्तै: Unit 3", "e.g. Unit 3")} />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="field-label">{tx("फाइल / Drive / YouTube लिंक", "File / Drive / YouTube Link")}</label>
-              <input type="url" className="field" value={resourceUrl} onChange={(e) => setResourceUrl(e.target.value)} placeholder="https://drive.google.com/..." />
+            {selectedSubject === OTHER_SUBJECT_VALUE ? (
+              <div>
+                <label className="field-label">{tx("अन्य विषयको नाम", "Custom Subject Name")}</label>
+                <input
+                  className="field"
+                  value={customSubjectName}
+                  onChange={(e) => setCustomSubjectName(e.target.value)}
+                  placeholder={tx("जस्तै: Research Methodology / General", "e.g. Research Methodology / General")}
+                />
+              </div>
+            ) : (
+              <div>
+                <label className="field-label">{tx("एकाइ / अध्याय", "Unit / Chapter")}</label>
+                <input className="field" value={unitLabel} onChange={(e) => setUnitLabel(e.target.value)} placeholder={tx("जस्तै: Unit 3", "e.g. Unit 3")} />
+              </div>
+            )}
+            {selectedSubject === OTHER_SUBJECT_VALUE && (
+              <div>
+                <label className="field-label">{tx("एकाइ / अध्याय", "Unit / Chapter")}</label>
+                <input className="field" value={unitLabel} onChange={(e) => setUnitLabel(e.target.value)} placeholder={tx("जस्तै: Unit 3", "e.g. Unit 3")} />
+              </div>
+            )}
+
+            <div className="space-y-2 sm:col-span-2">
+              <label className="field-label">
+                {resourceType === "pdf"
+                  ? tx("PDF फाइल अपलोड वा लिंक राख्नुहोस्", "Upload PDF file or paste link")
+                  : tx("अडियो / भिडियो / PPT / Drive लिंक", "Audio / Video / PPT / Drive Link")}
+              </label>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  type={/^data:/i.test(resourceUrl) ? "text" : "url"}
+                  className="field flex-1"
+                  value={/^data:/i.test(resourceUrl) ? pdfFileName || "PDF attached" : resourceUrl}
+                  onChange={(e) => { setPdfFileName(""); setResourceUrl(e.target.value); }}
+                  placeholder={resourceType === "pdf" ? "https://drive.google.com/..." : "https://youtube.com/... / https://docs.google.com/..."}
+                />
+                {resourceType === "pdf" && (
+                  <label className="btn-ghost cursor-pointer whitespace-nowrap">
+                    <Upload className="h-4 w-4 text-indigo-600" aria-hidden="true" />
+                    {uploadingPdf ? tx("अपलोड हुँदै…", "Uploading…") : tx("PDF छान्नुहोस्", "Upload PDF")}
+                    <input
+                      type="file"
+                      accept="application/pdf,.pdf"
+                      className="hidden"
+                      disabled={uploadingPdf}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void handlePdfUpload(f);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                )}
+              </div>
+              {pdfFileName && (
+                <p className="text-xs text-emerald-700 dark:text-emerald-300">
+                  {tx(`जोडिएको फाइल: ${pdfFileName}`, `Attached PDF: ${pdfFileName}`)}
+                </p>
+              )}
             </div>
           </div>
 
@@ -325,7 +498,7 @@ export default function ResourcesHub() {
             <button type="button" onClick={() => setFormOpen(false)} className="btn-ghost" disabled={busy}>
               {tx("रद्द", "Cancel")}
             </button>
-            <button type="submit" className="btn" disabled={busy}>
+            <button type="submit" className="btn" disabled={busy || uploadingPdf}>
               <Check className="h-4 w-4" aria-hidden="true" />
               {tx("सेभ गर्नुहोस्", "Save")}
             </button>
@@ -333,17 +506,31 @@ export default function ResourcesHub() {
         </form>
       )}
 
-      {/* Search & Type Filters */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <label className="relative flex-1 sm:max-w-sm">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-          <input
-            className="field pl-9"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={tx("शीर्षक, विषय वा क्याम्पस खोज्नुहोस्…", "Search title, subject, or campus…")}
-          />
-        </label>
+      {/* Search, Subject & Type Filters */}
+      <div className="space-y-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <label className="relative flex-1 sm:max-w-sm">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+            <input
+              className="field pl-9"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={tx("शीर्षक, विषय वा शिक्षक खोज्नुहोस्…", "Search title, subject, or teacher…")}
+            />
+          </label>
+
+          <select
+            className="field sm:w-64"
+            value={subjectFilter}
+            onChange={(e) => setSubjectFilter(e.target.value)}
+            aria-label={tx("विषय अनुसार छान्नुहोस्", "Filter by subject")}
+          >
+            <option value="all">{tx("सबै विषय (All Subjects)", "All Subjects")}</option>
+            {availableSubjects.map((sub) => (
+              <option key={sub} value={sub}>{sub}</option>
+            ))}
+          </select>
+        </div>
 
         <div className="tab-bar">
           <button type="button" onClick={() => setTypeFilter("all")} className={typeFilter === "all" ? "btn btn-sm whitespace-nowrap" : "btn-ghost btn-sm whitespace-nowrap"}>
@@ -414,6 +601,7 @@ export default function ResourcesHub() {
                         href={item.resource_url}
                         target="_blank"
                         rel="noopener noreferrer"
+                        download={/^data:application\/pdf/i.test(item.resource_url) ? `${item.title}.pdf` : undefined}
                         className="btn btn-sm flex-1 whitespace-nowrap"
                       >
                         <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />

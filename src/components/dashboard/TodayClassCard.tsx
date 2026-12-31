@@ -66,19 +66,26 @@ function parseTimeMinutes(range: string): { start: number; end: number } | null 
   const matches = cleaned.match(/(\d{1,2})\s*[:.]\s*(\d{2})\s*(am|pm)?/gi);
   if (!matches || matches.length < 2) return null;
 
-  const toMin = (token: string, fallbackPm = false): number => {
+  const toMin = (token: string, fallbackPm = false, inheritMer?: "am" | "pm"): number => {
     const m = token.match(/(\d{1,2})\s*[:.]\s*(\d{2})\s*(am|pm)?/i);
     if (!m) return 0;
     let h = Number(m[1]);
     const min = Number(m[2]);
-    const mer = m[3]?.toLowerCase();
+    const mer = (m[3]?.toLowerCase() as "am" | "pm" | undefined) ?? inheritMer;
     if (mer === "pm" && h < 12) h += 12;
     else if (mer === "am" && h === 12) h = 0;
     else if (!mer && fallbackPm && h >= 1 && h <= 5) h += 12;
     return h * 60 + min;
   };
 
-  const start = toMin(matches[0], false);
+  const startHasMer = /(am|pm)/i.test(matches[0]);
+  const endIsPm = /pm/i.test(matches[1]);
+  const endIsAm = /am/i.test(matches[1]);
+  const sh = Number((matches[0].match(/(\d{1,2})/) ?? [])[1] ?? 0);
+  const eh = Number((matches[1].match(/(\d{1,2})/) ?? [])[1] ?? 0);
+  const inherit = !startHasMer && sh <= eh && (endIsPm || endIsAm) ? (endIsPm ? "pm" : "am") : undefined;
+
+  const start = toMin(matches[0], false, inherit);
   const end = toMin(matches[1], start >= 11 * 60);
   return { start, end: end < start ? end + 12 * 60 : end };
 }

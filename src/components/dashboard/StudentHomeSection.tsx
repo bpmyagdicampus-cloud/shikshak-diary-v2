@@ -1,6 +1,15 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { GraduationCap, BookOpen, CheckSquare, ShieldAlert, ArrowRight } from "lucide-react";
+import {
+  GraduationCap,
+  BookOpen,
+  CheckSquare,
+  ShieldAlert,
+  ArrowRight,
+  ClipboardCheck,
+  CalendarCheck,
+  MessageSquareText,
+} from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { useT } from "../../lib/i18n";
 import { useAuthStore } from "../../lib/store";
@@ -27,6 +36,25 @@ interface SubjectProgress {
   classesCount: number;
 }
 
+interface SubjectAttendance {
+  subjectName: string;
+  total: number;
+  present: number;
+  absent: number;
+  pct: number;
+}
+
+interface StudentAssessmentRow {
+  id: string;
+  title: string;
+  kind: string;
+  subjectName: string;
+  assessmentDate: string;
+  marks: number | null;
+  fullMarks: number | null;
+  comment: string;
+}
+
 interface RecentClassLog {
   id: string;
   classDate: string;
@@ -43,6 +71,12 @@ interface SqcItem {
   createdAt: string;
 }
 
+const isInternalKind = (kind: string, title: string): boolean => {
+  const k = kind.trim().toLowerCase();
+  const t = title.trim().toLowerCase();
+  return k === "internal" || k === "internal_eval" || k === "internal_evaluation" || k.startsWith("internal") || /internal\s+eval/i.test(t);
+};
+
 export default function StudentHomeSection() {
   const { tx, lang, pick } = useT();
   const navigate = useNavigate();
@@ -52,6 +86,8 @@ export default function StudentHomeSection() {
 
   const [ctx, setCtx] = useState<StudentContext | null>(null);
   const [subjects, setSubjects] = useState<SubjectProgress[]>([]);
+  const [attendanceRows, setAttendanceRows] = useState<SubjectAttendance[]>([]);
+  const [assessments, setAssessments] = useState<StudentAssessmentRow[]>([]);
   const [recentClasses, setRecentClasses] = useState<RecentClassLog[]>([]);
   const [sqcItems, setSqcItems] = useState<SqcItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -116,7 +152,7 @@ export default function StudentHomeSection() {
         isSqcRep: Boolean(ss?.is_sqc_rep),
       });
 
-      // 3. Load class subjects & teacher diary progress for student's class
+      // 3. Load class subjects, teacher diary, student's own attendance, & non-internal assessments
       if (classId) {
         const csRes = await supabase
           .from("class_subjects")
@@ -134,16 +170,101 @@ export default function StudentHomeSection() {
             .select("id,class_subject_id,class_date,topic,hours")
             .in("class_subject_id", csIds)
             .order("class_date", { ascending: false })
-            .limit(300);
+            .limit(400);
           diaryRows = asRows(dRes.data);
         }
 
         const progMap = new Map<string, { hours: number; count: number }>();
+        const entryCsMap = new Map<string, string>();
         for (const d of diaryRows) {
           const cur = progMap.get(d.class_subject_id) ?? { hours: 0, count: 0 };
           cur.hours += Number(d.hours ?? 1);
           cur.count += 1;
           progMap.set(d.class_subject_id, cur);
+          entryCsMap.set(d.id, d.class_subject_id);
+        }
+
+        // 3a. विद्यार्थीको आफ्नै हाजिरी (diary_attendance)
+        const attByCs = new Map<string, { total: number; present: number }>();
+        const entryIds = diaryRows.map((d) => d.id);
+        if (entryIds.length > 0) {
+          const attRes = await supabase
+            .from("diary_attendance")
+            .select("diary_entry_id,present")
+            .eq("student_id", st.id)
+            .in("diary_entry_id", entryIds);
+          if (!attRes.error) {
+            for (const a of asRows<{ diary_entry_id: string; present: boolean }>(attRes.data)) {
+              const csId = entryCsMap.get(a.diary_entry_id);
+              if (!csId) continue;
+              const cur = attByCs.get(csId) ?? { total: 0, present: 0 };
+              cur.total += 1;
+              if (a.present) cur.present += 1;
+              attByCs.set(csId, cur);
+            }
+          }
+        }
+
+        // 3b. Internal Evaluation बाहेकका अन्य assessment + प्राप्ताङ्क र शिक्षकको टिप्पणी
+        const stuAssessList: StudentAssessmentRow[] = [];
+        if (csIds.length > 0) {
+          const asRes = await supabase
+            .from("assessments")
+            .select("id,class_subject_id,assessment_date,kind,title,full_marks")
+            .in("class_subject_id", csIds)
+            .order("assessment_date", { ascending: false })
+            .limit(100);
+          if (!asRes.error) {
+            const nonInternal = asRows<{
+              id: string;
+              class_subject_id: string;
+              assessment_date: string;
+              kind: string;
+              title: string;
+              full_marks: number | null;
+            }>(asRes.data).filter((a) => !isInternalKind(a.kind ?? "", a.title ?? ""));
+
+            const aIds = nonInternal.map((a) => a.id);
+            const marksMap = new Map<string, { marks: number | null; comment: string }>();
+            if (aIds.length > 0) {
+              let mRes = await supabase
+                .from("assessment_marks")
+                .select("assessment_id,marks,comment")
+                .eq("student_id", st.id)
+                .in("assessment_id", aIds);
+              if (mRes.error) {
+                const fb = await supabase
+                  .from("assessment_marks")
+                  .select("assessment_id,marks,teacher_comment")
+                  .eq("student_id", st.id)
+                  .in("assessment_id", aIds);
+                for (const r of asRows<{ assessment_id: string; marks: number | null; teacher_comment?: string | null }>(fb.data)) {
+                  marksMap.set(r.assessment_id, { marks: r.marks, comment: r.teacher_comment ?? "" });
+                }
+              } else {
+                for (const r of asRows<{ assessment_id: string; marks: number | null; comment?: string | null }>(mRes.data)) {
+                  marksMap.set(r.assessment_id, { marks: r.marks, comment: r.comment ?? "" });
+                }
+              }
+            }
+
+            for (const a of nonInternal) {
+              const mk = marksMap.get(a.id);
+              // केवल विद्यार्थीको अङ्क वा टिप्पणी भएको (वा सबै अन्य मूल्याङ्कन) देखाउने
+              if (!mk) continue;
+              const cs = csMap.get(a.class_subject_id);
+              stuAssessList.push({
+                id: a.id,
+                title: a.title || a.kind,
+                kind: a.kind || tx("मूल्याङ्कन", "Assessment"),
+                subjectName: cs?.subjects ? pick(cs.subjects.name, cs.subjects.name_en) : tx("विषय", "Subject"),
+                assessmentDate: a.assessment_date,
+                marks: mk.marks,
+                fullMarks: a.full_marks,
+                comment: mk.comment.trim(),
+              });
+            }
+          }
         }
 
         if (alive) {
@@ -160,6 +281,22 @@ export default function StudentHomeSection() {
               };
             })
           );
+          setAttendanceRows(
+            csRows
+              .map((cs) => {
+                const a = attByCs.get(cs.id) ?? { total: 0, present: 0 };
+                const absent = Math.max(0, a.total - a.present);
+                return {
+                  subjectName: cs.subjects ? pick(cs.subjects.name, cs.subjects.name_en) : tx("विषय", "Subject"),
+                  total: a.total,
+                  present: a.present,
+                  absent,
+                  pct: a.total > 0 ? Math.round((a.present / a.total) * 100) : 0,
+                };
+              })
+              .filter((r) => r.total > 0)
+          );
+          setAssessments(stuAssessList);
           setRecentClasses(
             diaryRows.slice(0, 8).map((d) => {
               const cs = csMap.get(d.class_subject_id);
@@ -206,6 +343,10 @@ export default function StudentHomeSection() {
     );
   }
 
+  const totalAtt = attendanceRows.reduce((s, r) => s + r.total, 0);
+  const totalPres = attendanceRows.reduce((s, r) => s + r.present, 0);
+  const overallAttPct = totalAtt > 0 ? Math.round((totalPres / totalAtt) * 100) : 0;
+
   return (
     <div className="space-y-5">
       {/* Student Profile Banner */}
@@ -239,16 +380,132 @@ export default function StudentHomeSection() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => navigate("/sqc")}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand px-3.5 text-sm font-semibold text-white hover:opacity-90"
-        >
-          <CheckSquare className="h-4 w-4" aria-hidden="true" />
-          {ctx?.isSqcRep ? tx("SQC मा रिपोर्ट / काम गर्नुहोस्", "Open SQC to Report") : tx("SQC रिपोर्ट हेर्नुहोस्", "View SQC Reports")}
-          <ArrowRight className="h-4 w-4" aria-hidden="true" />
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => navigate("/resources")}
+            className="btn-ghost h-9 text-sm"
+          >
+            <BookOpen className="h-4 w-4 text-indigo-600" aria-hidden="true" />
+            {tx("पाठ्यसामग्री (Resources)", "Resources")}
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate("/sqc")}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand px-3.5 text-sm font-semibold text-white hover:opacity-90"
+          >
+            <CheckSquare className="h-4 w-4" aria-hidden="true" />
+            {ctx?.isSqcRep ? tx("SQC मा रिपोर्ट / काम गर्नुहोस्", "Open SQC to Report") : tx("SQC रिपोर्ट हेर्नुहोस्", "View SQC Reports")}
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
       </section>
+
+      {/* My Attendance + Other Assessments & Teacher Remarks */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* मेरो हाजिरी */}
+        <section className="home-box space-y-3 bg-white p-4 sm:p-5 lg:col-span-5 dark:bg-slate-900">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+              <CalendarCheck className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+              {tx("मेरो हाजिरी", "My Attendance")}
+            </h3>
+            {totalAtt > 0 && (
+              <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold num ${overallAttPct >= 75 ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300" : "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"}`}>
+                {fmtNum(overallAttPct)}%
+              </span>
+            )}
+          </div>
+
+          {attendanceRows.length === 0 ? (
+            <p className="text-xs text-slate-500">{tx("तपाईंको हाजिरी रेकर्ड अझै राखिएको छैन।", "No attendance records recorded yet.")}</p>
+          ) : (
+            <>
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-lg bg-slate-50 p-2 dark:bg-slate-800/50">
+                  <div className="text-[11px] text-slate-500">{tx("कुल", "Total")}</div>
+                  <div className="text-sm font-bold text-slate-900 num dark:text-slate-100">{fmtNum(totalAtt)}</div>
+                </div>
+                <div className="rounded-lg bg-emerald-50/70 p-2 dark:bg-emerald-950/40">
+                  <div className="text-[11px] text-emerald-700 dark:text-emerald-300">{tx("उपस्थित", "Present")}</div>
+                  <div className="text-sm font-bold text-emerald-700 num dark:text-emerald-300">{fmtNum(totalPres)}</div>
+                </div>
+                <div className="rounded-lg bg-rose-50/70 p-2 dark:bg-rose-950/40">
+                  <div className="text-[11px] text-rose-700 dark:text-rose-300">{tx("अनुपस्थित", "Absent")}</div>
+                  <div className="text-sm font-bold text-rose-700 num dark:text-rose-300">{fmtNum(totalAtt - totalPres)}</div>
+                </div>
+              </div>
+              <div className="overflow-x-auto rounded-lg border border-slate-200/80 dark:border-slate-800">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-[11px] text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
+                    <tr>
+                      <th className="px-2.5 py-1.5 font-semibold">{tx("विषय", "Subject")}</th>
+                      <th className="px-2 py-1.5 text-center font-semibold">{tx("उ.", "P")}</th>
+                      <th className="px-2 py-1.5 text-center font-semibold">{tx("अनु.", "A")}</th>
+                      <th className="px-2.5 py-1.5 text-right font-semibold">%</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {attendanceRows.map((r) => (
+                      <tr key={r.subjectName}>
+                        <td className="px-2.5 py-1.5 font-medium text-slate-800 dark:text-slate-200">{r.subjectName}</td>
+                        <td className="px-2 py-1.5 text-center text-emerald-700 num dark:text-emerald-300">{fmtNum(r.present)}</td>
+                        <td className="px-2 py-1.5 text-center text-rose-700 num dark:text-rose-300">{fmtNum(r.absent)}</td>
+                        <td className="px-2.5 py-1.5 text-right font-semibold num">{fmtNum(r.pct)}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </section>
+
+        {/* अन्य मूल्याङ्कन र शिक्षकको टिप्पणी (Internal Evaluation बाहेक) */}
+        <section className="home-box space-y-3 bg-white p-4 sm:p-5 lg:col-span-7 dark:bg-slate-900">
+          <div className="flex items-center gap-2">
+            <ClipboardCheck className="h-4 w-4 text-indigo-600" aria-hidden="true" />
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              {tx("मूल्याङ्कन र शिक्षकको टिप्पणी", "Assessments & Teacher Remarks")}
+            </h3>
+          </div>
+
+          {assessments.length === 0 ? (
+            <p className="text-xs text-slate-500">
+              {tx("Internal Evaluation बाहेकका अन्य मूल्याङ्कन (Test, Quiz, Assignment, Presentation) अझै प्रविष्ट भएका छैनन्।", "No non-internal assessments (Test, Quiz, Assignment, Presentation) recorded yet.")}
+            </p>
+          ) : (
+            <ul className="space-y-2.5">
+              {assessments.map((a) => (
+                <li key={a.id} className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3 dark:border-slate-800 dark:bg-slate-800/40">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-xs font-bold text-slate-900 dark:text-slate-100">{a.title}</span>
+                        <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-200">
+                          {a.kind}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-slate-500">
+                        {a.subjectName} · <span className="num">{displayDate(a.assessmentDate, datePref)}</span>
+                      </p>
+                    </div>
+                    <span className="shrink-0 rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-indigo-700 ring-1 ring-slate-200 num dark:bg-slate-900 dark:text-indigo-300 dark:ring-slate-700">
+                      {a.marks !== null ? fmtNum(a.marks) : "—"}{a.fullMarks ? ` / ${fmtNum(a.fullMarks)}` : ""}
+                    </span>
+                  </div>
+                  {a.comment && (
+                    <p className="mt-2 flex items-start gap-1.5 rounded-lg bg-white/80 px-2.5 py-1.5 text-xs text-slate-700 dark:bg-slate-900/60 dark:text-slate-300">
+                      <MessageSquareText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-indigo-500" aria-hidden="true" />
+                      <span>{a.comment}</span>
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
 
       {/* Course Completion Progress + Recent Classes */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
