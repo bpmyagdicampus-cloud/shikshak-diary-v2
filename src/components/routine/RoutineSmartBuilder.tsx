@@ -91,7 +91,7 @@ export default function RoutineSmartBuilder({
   onSaveEntry,
   onClearEntry,
 }: Props) {
-  const { tx, pick } = useT();
+  const { tx, lang, pick } = useT();
   const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
 
   // Slot creator & Time Templates Modal

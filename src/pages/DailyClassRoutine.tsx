@@ -32,7 +32,7 @@ import {
 } from "../hooks/useDailyRoutines";
 
 export default function DailyClassRoutine() {
-  const { tx, pick } = useT();
+  const { tx, lang, pick } = useT();
   const { can } = useAuth();
   const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
   const campusName = useAuthStore((s) => s.campuses.find((c) => c.id === s.currentCampusId)?.name ?? "");
