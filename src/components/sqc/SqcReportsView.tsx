@@ -31,7 +31,7 @@ export default function SqcReportsView({
   logs,
   options,
   campusName,
-  datePref,
+  datePref: _datePref,
   canManage,
   onReload,
   onRespond,

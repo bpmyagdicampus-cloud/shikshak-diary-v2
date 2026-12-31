@@ -153,7 +153,7 @@ export default function SqcPortal() {
       totalStudents: held && totalStudents ? Number(totalStudents) : null,
       topicCovered: held ? topicCovered : "",
       creativeActivities: held ? creativeActivities : "",
-      qualityRating: held ? qualityRating : null,
+      qualityRating: held ? qualityRating : 0,
       remarks: composedRemarks,
     });
     setBusy(false);
