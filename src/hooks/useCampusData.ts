@@ -49,6 +49,7 @@ export interface SubjectRow {
 export interface TeacherRow {
   user_id: string;
   full_name: string;
+  isAdmin?: boolean;
 }
 
 export type LoadStatus = "idle" | "loading" | "ready" | "error";
@@ -181,47 +182,20 @@ export function useSections(classId: string | null): ListState<SectionRow> {
 /* ------------------------------------------------------------------ */
 
 /**
- * छानिएको कक्षा (वा सोही नामका अघिल्ला वर्षका कक्षा) का विषय मात्र फर्काउँछ।
- * classId नछानिएको भए खाली सूची फर्काउँछ ताकि अन्य कक्षाका विषय नमिसाऊन्।
+ * छानिएको विभागका सबै सक्रिय विषय फर्काउँछ (Admin र Department Head दुवैले विभागका मौजुदा विषय देख्न र छान्न)।
  */
 export function useSubjects(
   departmentId: string | null,
-  programId?: string | null,
+  _programId?: string | null,
   classId?: string | null,
-  className?: string | null
+  _className?: string | null
 ): ListState<SubjectRow> {
   return useList<SubjectRow>(
     !!departmentId && !!classId,
-    [departmentId, programId ?? "", classId ?? "", className ?? ""],
+    [departmentId, classId ?? ""],
     async () => {
       if (!departmentId || !classId) return [];
 
-      // 1. सोही कार्यक्रममा यही कक्षा नाम भएका सबै वर्षका class ID हरू पत्ता लगाउने
-      let matchingClassIds = [classId];
-      if (programId && className) {
-        const sibRes = await supabase
-          .from("classes")
-          .select("id")
-          .eq("program_id", programId)
-          .eq("name", className);
-        if (!sibRes.error && sibRes.data) {
-          const ids = ((sibRes.data as unknown) as { id: string }[]).map((x) => x.id);
-          if (ids.length > 0) matchingClassIds = Array.from(new Set([classId, ...ids]));
-        }
-      }
-
-      // 2. ती कक्षाहरूमा पहिले जोडिएका subject_id हरू लिने
-      const csRes = await supabase
-        .from("class_subjects")
-        .select("subject_id")
-        .in("class_id", matchingClassIds);
-      const linkedSubjectIds = new Set<string>(
-        !csRes.error && csRes.data
-          ? ((csRes.data as unknown) as { subject_id: string }[]).map((x) => x.subject_id)
-          : []
-      );
-
-      // 3. विभागका विषयहरू लोड गरी केवल यही कक्षामा जोडिएका वा यही class_id मा बनेका विषय फिल्टर गर्ने
       let subRows: SubjectRow[] = [];
       const extRes = await supabase
         .from("subjects")
@@ -244,31 +218,39 @@ export function useSubjects(
         subRows = ((extRes.data ?? []) as unknown) as SubjectRow[];
       }
 
-      const matchingClassIdSet = new Set(matchingClassIds);
-      return subRows.filter(
-        (s) => linkedSubjectIds.has(s.id) || (s.class_id && matchingClassIdSet.has(s.class_id))
-      );
+      return subRows;
     }
   );
 }
 
-/** विभागका सक्रिय शिक्षक (नाम सहित) */
+/** विभागका सक्रिय शिक्षक, विभागीय प्रमुख तथा क्याम्पस एडमिन (नाम सहित) */
 export function useTeachers(orgId: string | null, departmentId: string | null): ListState<TeacherRow> {
   return useList<TeacherRow>(!!orgId && !!departmentId, [orgId, departmentId], async () => {
-    const memberships = await rowsOf<{ user_id: string }>(
+    const memberships = await rowsOf<{ user_id: string; role: string; department_id: string | null }>(
       supabase
         .from("memberships")
-        .select("user_id")
+        .select("user_id,role,department_id")
         .eq("org_id", orgId ?? "")
-        .eq("department_id", departmentId ?? "")
-        .in("role", ["teacher", "department_head"])
+        .in("role", ["teacher", "department_head", "admin"])
         .eq("is_active", true)
     );
-    const ids = [...new Set(memberships.map((m) => m.user_id))];
+    const eligible = memberships.filter(
+      (m) => m.role === "admin" || m.department_id === departmentId
+    );
+    const adminUserIds = new Set(
+      eligible.filter((m) => m.role === "admin").map((m) => m.user_id)
+    );
+    const ids = [...new Set(eligible.map((m) => m.user_id))];
     if (!ids.length) return [];
     const profiles = await rowsOf<{ id: string; full_name: string }>(
       supabase.from("profiles").select("id,full_name").in("id", ids)
     );
-    return profiles.map((p) => ({ user_id: p.id, full_name: p.full_name }));
+    return profiles
+      .map((p) => ({
+        user_id: p.id,
+        full_name: p.full_name,
+        isAdmin: adminUserIds.has(p.id),
+      }))
+      .sort((a, b) => a.full_name.localeCompare(b.full_name));
   });
 }

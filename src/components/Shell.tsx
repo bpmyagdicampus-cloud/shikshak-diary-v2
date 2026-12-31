@@ -70,7 +70,7 @@ export default function Shell() {
     {
       key: "teaching", ne: "पठनपाठन", en: "Teaching", icon: NotebookPen, show: can.teacher || can.deptHead || can.campusAdmin,
       children: [
-        { to: "/diary", ne: "दैनिक डायरी", en: "Daily diary", icon: NotebookPen, show: can.teacher },
+        { to: "/diary", ne: "दैनिक डायरी", en: "Daily diary", icon: NotebookPen, show: can.teacher || can.deptHead || can.campusAdmin },
         { to: "/plans?tab=units", ne: "वार्षिक / एकाइ योजना", en: "Annual / unit plan", icon: FileText, show: true },
         { to: "/plans?tab=lessons", ne: "दैनिक पाठ योजना", en: "Daily lesson plans", icon: NotebookPen, show: true },
         { to: "/plans?tab=blended", ne: "ब्लेन्डेड पाठ योजना", en: "Blended lesson plans", icon: Layers, show: true },
@@ -147,7 +147,7 @@ export default function Shell() {
         { to: "/campus", ne: "क्याम्पस प्रोफाइल", en: "Campus profile", icon: School, show: can.campusAdmin },
         { to: "/departments", ne: "विभाग र कार्यक्रम", en: "Departments & programs", icon: Layers, show: can.campusAdmin },
         { to: "/classes", ne: "कक्षा र सेक्सन", en: "Classes & sections", icon: BookMarked, show: can.campusAdmin || can.deptHead },
-        { to: "/subjects", ne: "विषय", en: "Subjects", icon: BookMarked, show: can.campusAdmin },
+        { to: "/subjects", ne: "विषय", en: "Subjects", icon: BookMarked, show: can.campusAdmin || can.deptHead },
         { to: "/members", ne: "सदस्य र अनुमति", en: "Members & permissions", icon: Users, show: can.campusAdmin },
         { to: "/years", ne: "शैक्षिक वर्ष", en: "Academic years", icon: CalendarDays, show: can.campusAdmin },
         { to: "/setup/annual-calendar", ne: "वार्षिक भित्तेपात्रो सेटिङ", en: "Annual calendar settings", icon: CalendarRange, show: can.campusAdmin },

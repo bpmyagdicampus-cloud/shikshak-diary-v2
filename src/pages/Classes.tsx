@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { GraduationCap, Layers, Plus, Save, X } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { useT } from "../lib/i18n";
 import { useAuthStore } from "../lib/store";
+import { useAuth } from "../lib/auth";
 import { asRows, writeOp } from "../lib/crud";
 import { usePersistedModal } from "../hooks/usePersistedModal";
 import EmptyState from "../components/common/EmptyState";
@@ -63,7 +64,16 @@ type ModalState =
 
 export default function Classes() {
   const { tx, pick } = useT();
+  const { can, activeMemberships } = useAuth();
   const orgId = useAuthStore((s) => s.currentCampusId);
+  const isDeptScoped = !can.campusAdmin && can.deptHead;
+  const myDeptIds = useMemo(
+    () =>
+      activeMemberships
+        .filter((m) => m.role === "department_head" && m.department_id)
+        .map((m) => m.department_id as string),
+    [activeMemberships]
+  );
 
   const [yearId, setYearId] = useState<string | null>(null);
   const [depts, setDepts] = useState<DeptLite[]>([]);
@@ -99,8 +109,10 @@ export default function Classes() {
       if (p.error) throw new Error(p.error.message);
       const activeYear = (yr.data as { id: string } | null)?.id ?? null;
       setYearId(activeYear);
-      setDepts(asRows<DeptLite>(d.data));
-      setProgs(asRows<ProgLite>(p.data));
+      const allDepts = asRows<DeptLite>(d.data);
+      const allProgs = asRows<ProgLite>(p.data);
+      setDepts(isDeptScoped ? allDepts.filter((x) => myDeptIds.includes(x.id)) : allDepts);
+      setProgs(isDeptScoped ? allProgs.filter((x) => myDeptIds.includes(x.department_id)) : allProgs);
 
       if (!activeYear) {
         setClasses([]);
@@ -115,7 +127,10 @@ export default function Classes() {
         .eq("academic_year_id", activeYear)
         .order("name");
       if (cRes.error) throw new Error(cRes.error.message);
-      const rawClasses = asRows<RawClass>(cRes.data);
+      const allRawClasses = asRows<RawClass>(cRes.data);
+      const rawClasses = isDeptScoped
+        ? allRawClasses.filter((c) => myDeptIds.includes(c.department_id))
+        : allRawClasses;
       setClasses(
         rawClasses.map((c) => ({
           id: c.id,
@@ -147,7 +162,7 @@ export default function Classes() {
     } finally {
       setLoading(false);
     }
-  }, [orgId]);
+  }, [orgId, isDeptScoped, myDeptIds]);
 
   useEffect(() => {
     void refresh();
@@ -406,7 +421,7 @@ export default function Classes() {
 
       {/* Add / Edit Modal (Persisted for new entries) */}
       {modal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-3 backdrop-blur-xs sm:p-5">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-3 backdrop-blur-sm sm:p-5">
           <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
             <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-indigo-600 to-violet-600 px-5 py-3.5 text-white">
               <div>

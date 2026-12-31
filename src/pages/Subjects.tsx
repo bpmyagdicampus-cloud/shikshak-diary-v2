@@ -3,6 +3,7 @@ import { BookOpen, Plus, Search, X, Save, Award, GraduationCap } from "lucide-re
 import { toast } from "sonner";
 import { supabase } from "../lib/supabase";
 import { useT } from "../lib/i18n";
+import { useAuth } from "../lib/auth";
 import EmptyState from "../components/common/EmptyState";
 import { useSetupHierarchy, type SetupHierarchyValues } from "../hooks/useSetupHierarchy";
 import { useTeachers } from "../hooks/useCampusData";
@@ -33,6 +34,7 @@ interface ClassLite {
   id: string;
   name: string;
   name_en: string | null;
+  department_id: string;
 }
 
 interface ClassSubjectRaw {
@@ -74,14 +76,25 @@ function asRows<T>(data: unknown): T[] {
 
 export default function Subjects() {
   const { tx, pick } = useT();
+  const { can, activeMemberships } = useAuth();
   const model = useSetupHierarchy();
   const { orgId, academicYearId } = model;
+
+  const isDeptScoped = !can.campusAdmin && can.deptHead;
+  const myDeptIds = useMemo(
+    () =>
+      activeMemberships
+        .filter((m) => m.role === "department_head" && m.department_id)
+        .map((m) => m.department_id as string),
+    [activeMemberships]
+  );
 
   const [links, setLinks] = useState<LinkRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [search, setSearch] = useState("");
+  const [deptFilter, setDeptFilter] = useState("");
   const [classFilter, setClassFilter] = useState("");
 
   // Persisted Add modal (survives refresh / menu switches until Saved or Cancelled)
@@ -113,6 +126,9 @@ export default function Subjects() {
 
   // Edit / View modal state (double-click or ItemMenu)
   const [editRow, setEditRow] = useState<LinkRow | null>(null);
+  const [editNameEn, setEditNameEn] = useState("");
+  const [editNameNe, setEditNameNe] = useState("");
+  const [editCode, setEditCode] = useState("");
   const [editTeacher, setEditTeacher] = useState("");
   const [editLh, setEditLh] = useState(0);
   const [editTheoryFm, setEditTheoryFm] = useState("");
@@ -125,11 +141,14 @@ export default function Subjects() {
   const loadLinks = useCallback(async (campusId: string, yearId: string): Promise<LinkRow[]> => {
     const classRes = await supabase
       .from("classes")
-      .select("id,name,name_en")
+      .select("id,name,name_en,department_id")
       .eq("org_id", campusId)
       .eq("academic_year_id", yearId);
     if (classRes.error) throw new Error(classRes.error.message);
-    const classes = asRows<ClassLite>(classRes.data);
+    const allClasses = asRows<ClassLite>(classRes.data);
+    const classes = isDeptScoped
+      ? allClasses.filter((c) => myDeptIds.includes(c.department_id))
+      : allClasses;
     const classIds = classes.map((c) => c.id);
     if (!classIds.length) return [];
 
@@ -195,7 +214,7 @@ export default function Subjects() {
           subjectName: subj?.name ?? "—",
           subjectNameEn: subj?.name_en ?? null,
           subjectCode: subj?.code ?? null,
-          departmentId: subj?.department_id ?? "",
+          departmentId: subj?.department_id || classMap.get(r.class_id)?.department_id || "",
           teacherId: r.teacher_user_id,
           teacherName: r.teacher_user_id ? teacherMap.get(r.teacher_user_id) ?? "—" : tx("पछि तोकिने", "Unassigned"),
           totalLh: r.total_lh,
@@ -206,7 +225,7 @@ export default function Subjects() {
         };
       })
       .sort((a, b) => a.className.localeCompare(b.className) || (a.subjectNameEn || a.subjectName).localeCompare(b.subjectNameEn || b.subjectName));
-  }, [tx]);
+  }, [tx, isDeptScoped, myDeptIds]);
 
   const refresh = useCallback(async () => {
     if (!orgId || !academicYearId) {
@@ -242,6 +261,9 @@ export default function Subjects() {
 
   const openEdit = (row: LinkRow) => {
     setEditRow(row);
+    setEditNameEn(row.subjectNameEn ?? "");
+    setEditNameNe(row.subjectName && row.subjectName !== row.subjectNameEn ? row.subjectName : "");
+    setEditCode(row.subjectCode ?? "");
     setEditTeacher(row.teacherId ?? "");
     setEditLh(row.totalLh);
     setEditTheoryFm(row.theoryFullMarks != null ? String(row.theoryFullMarks) : "");
@@ -251,6 +273,13 @@ export default function Subjects() {
 
   const saveEdit = async () => {
     if (!editRow) return;
+    const enTrim = editNameEn.trim();
+    const neTrim = editNameNe.trim();
+    const codeTrim = editCode.trim();
+    if (!enTrim && !neTrim) {
+      toast.error(tx("विषयको नाम अनिवार्य छ", "Subject name is required"));
+      return;
+    }
     if (editLh < 0 || !Number.isFinite(editLh)) {
       toast.error(tx("कुल LH सही हुनुपर्छ", "Total LH must be a valid number"));
       return;
@@ -262,8 +291,64 @@ export default function Subjects() {
       return;
     }
 
+    const primaryName = neTrim || enTrim;
+    const englishName = enTrim || null;
+
     setSaving(true);
     try {
+      // एउटै विभागमा नाम र कोड दुवै मिल्ने अर्को सक्रिय विषय छ कि जाँच गर्ने
+      if (editRow.departmentId) {
+        const dupRes = await supabase
+          .from("subjects")
+          .select("id,name,name_en,code")
+          .eq("department_id", editRow.departmentId)
+          .is("archived_at", null)
+          .neq("id", editRow.subjectId);
+        if (!dupRes.error && dupRes.data) {
+          const primaryNorm = primaryName.toLowerCase();
+          const enNorm = enTrim.toLowerCase();
+          const codeNorm = codeTrim.toLowerCase();
+          const list = asRows<{ id: string; name: string; name_en: string | null; code: string | null }>(dupRes.data);
+          const isDup = list.some((sub) => {
+            const sName = (sub.name ?? "").trim().toLowerCase();
+            const sEn = (sub.name_en ?? "").trim().toLowerCase();
+            const sCode = (sub.code ?? "").trim().toLowerCase();
+            const nameMatches = sName === primaryNorm || (enNorm !== "" && (sEn === enNorm || sName === enNorm));
+            return nameMatches && sCode === codeNorm;
+          });
+          if (isDup) {
+            toast.error(tx("यो विषय (नाम र कोड) पहिले नै छ। कृपया फरक नाम वा कोड लेख्नुहोस्।", "This subject (name and code) already exists. Please use a different name or code."));
+            return;
+          }
+        }
+      }
+
+      // १. subjects तालिकामा नाम, कोड र मेटाडेटा अपडेट गर्ने
+      const subPayload: Record<string, unknown> = {
+        name: primaryName,
+        name_en: englishName,
+        code: codeTrim || null,
+        theory_full_marks: thVal,
+        practical_full_marks: prVal,
+        is_optional: editOptional,
+      };
+      let { error: subErr } = await supabase.from("subjects").update(subPayload).eq("id", editRow.subjectId);
+      if (subErr && /theory_full_marks|practical_full_marks|is_optional/i.test(subErr.message)) {
+        const fb = await supabase
+          .from("subjects")
+          .update({ name: primaryName, name_en: englishName, code: codeTrim || null })
+          .eq("id", editRow.subjectId);
+        subErr = fb.error;
+      }
+      if (subErr) {
+        if (subErr.code === "23505" || /duplicate key|unique constraint/i.test(subErr.message)) {
+          toast.error(tx("यो विषय (नाम र कोड) पहिले नै छ। कृपया फरक नाम वा कोड लेख्नुहोस्।", "This subject (name and code) already exists. Please use a different name or code."));
+          return;
+        }
+        throw new Error(subErr.message);
+      }
+
+      // २. class_subjects तालिकामा शिक्षक, LH र पूर्णाङ्क अपडेट गर्ने
       const payload: Record<string, unknown> = {
         teacher_user_id: editTeacher || null,
         total_lh: editLh,
@@ -327,14 +412,17 @@ export default function Subjects() {
 
   const classOptions = useMemo(() => {
     const map = new Map<string, string>();
-    links.forEach((r) => map.set(r.classId, pick(r.className, r.classNameEn)));
+    links
+      .filter((r) => !deptFilter || r.departmentId === deptFilter)
+      .forEach((r) => map.set(r.classId, pick(r.className, r.classNameEn)));
     return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
-  }, [links, pick]);
+  }, [links, deptFilter, pick]);
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     return links.filter((r) => {
       if (!showArchived && r.archived) return false;
+      if (deptFilter && r.departmentId !== deptFilter) return false;
       if (classFilter && r.classId !== classFilter) return false;
       if (!q) return true;
       return (
@@ -345,7 +433,7 @@ export default function Subjects() {
         r.teacherName.toLowerCase().includes(q)
       );
     });
-  }, [links, showArchived, classFilter, search]);
+  }, [links, showArchived, deptFilter, classFilter, search]);
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-5">
@@ -390,6 +478,21 @@ export default function Subjects() {
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
+          {!isDeptScoped && model.departments.items.length > 1 && (
+            <select
+              className="field text-sm sm:w-52"
+              value={deptFilter}
+              onChange={(e) => {
+                setDeptFilter(e.target.value);
+                setClassFilter("");
+              }}
+            >
+              <option value="">{tx("सबै विभाग", "All departments")}</option>
+              {model.departments.items.map((d) => (
+                <option key={d.id} value={d.id}>{pick(d.name, d.name_en)}</option>
+              ))}
+            </select>
+          )}
           <select
             className="field text-sm sm:w-56"
             value={classFilter}
@@ -473,7 +576,7 @@ export default function Subjects() {
 
       {/* Add Subject Modal (Persisted across refresh & menu switches) */}
       {addDraft && orgId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-3 backdrop-blur-xs sm:p-5">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-3 backdrop-blur-sm sm:p-5">
           <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
             <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-indigo-600 to-violet-600 px-5 py-3.5 text-white">
               <div>
@@ -507,7 +610,7 @@ export default function Subjects() {
 
       {/* View / Edit Modal (opened by double-click or menu) */}
       {editRow && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-3 backdrop-blur-xs sm:p-5">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-3 backdrop-blur-sm sm:p-5">
           <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
             <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-indigo-600 to-violet-600 px-5 py-3.5 text-white">
               <div className="min-w-0">
@@ -529,6 +632,36 @@ export default function Subjects() {
             <div className="space-y-4 overflow-y-auto p-5">
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block text-sm sm:col-span-2">
+                  <span className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">{tx("विषयको नाम (English)", "Subject Name (English)")}</span>
+                  <input
+                    className="field text-sm"
+                    placeholder="e.g. Financial Accounting"
+                    value={editNameEn}
+                    onChange={(e) => setEditNameEn(e.target.value)}
+                  />
+                </label>
+
+                <label className="block text-sm">
+                  <span className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">{tx("नेपाली नाम (वैकल्पिक)", "Nepali Name (optional)")}</span>
+                  <input
+                    className="field text-sm"
+                    placeholder={tx("नेपाली नाम", "Nepali name")}
+                    value={editNameNe}
+                    onChange={(e) => setEditNameNe(e.target.value)}
+                  />
+                </label>
+
+                <label className="block text-sm">
+                  <span className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">{tx("विषय कोड (वैकल्पिक)", "Subject Code (optional)")}</span>
+                  <input
+                    className="field text-sm"
+                    placeholder="e.g. MGT 211"
+                    value={editCode}
+                    onChange={(e) => setEditCode(e.target.value)}
+                  />
+                </label>
+
+                <label className="block text-sm sm:col-span-2">
                   <span className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">{tx("शिक्षक", "Teacher")}</span>
                   <select
                     className="field text-sm"
@@ -538,7 +671,7 @@ export default function Subjects() {
                   >
                     <option value="">{tx("पछि तोक्नुहोस्", "Assign later")}</option>
                     {teachers.items.map((t) => (
-                      <option key={t.user_id} value={t.user_id}>{t.full_name}</option>
+                      <option key={t.user_id} value={t.user_id}>{t.full_name}{t.isAdmin ? " (Admin)" : ""}</option>
                     ))}
                   </select>
                 </label>

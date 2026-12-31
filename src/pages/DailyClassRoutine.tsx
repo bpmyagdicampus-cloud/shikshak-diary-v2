@@ -33,10 +33,18 @@ import {
 
 export default function DailyClassRoutine() {
   const { tx, lang, pick } = useT();
-  const { can } = useAuth();
+  const { can, activeMemberships } = useAuth();
   const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
   const campusName = useAuthStore((s) => s.campuses.find((c) => c.id === s.currentCampusId)?.name ?? "");
-  const canEdit = can.campusAdmin || can.deptHead || can.superAdmin;
+  const canCreate = can.campusAdmin || can.deptHead || can.superAdmin;
+  const isDeptScoped = !can.campusAdmin && !can.superAdmin && can.deptHead;
+  const myDeptIds = useMemo(
+    () =>
+      activeMemberships
+        .filter((m) => m.role === "department_head" && m.department_id)
+        .map((m) => m.department_id as string),
+    [activeMemberships],
+  );
 
   const rt = useDailyRoutines();
   const [academicYearFilter, setAcademicYearFilter] = useState("");
@@ -54,6 +62,16 @@ export default function DailyClassRoutine() {
       filteredRoutines[0] ??
       null,
     [filteredRoutines, rt.selectedId],
+  );
+
+  const canEditActive =
+    can.campusAdmin ||
+    can.superAdmin ||
+    (can.deptHead && !!activeRoutine?.department_id && myDeptIds.includes(activeRoutine.department_id));
+
+  const editableDepartments = useMemo(
+    () => (isDeptScoped ? rt.departments.filter((d) => myDeptIds.includes(d.id)) : rt.departments),
+    [isDeptScoped, rt.departments, myDeptIds],
   );
 
   const [mode, setMode] = useState<"view" | "build" | "teachers">("view");
@@ -148,7 +166,7 @@ export default function DailyClassRoutine() {
 
   const openNewRoutine = () => {
     const activeYear = rt.academicYears.find((y) => y.is_active) ?? rt.academicYears[0] ?? null;
-    const firstDept = rt.departments[0] ?? null;
+    const firstDept = editableDepartments[0] ?? null;
     const deptProgs = firstDept ? rt.programs.filter((p) => p.department_id === firstDept.id) : rt.programs;
     const firstProg = deptProgs[0] ?? null;
     const defaultStartIso = rt.lookupDefaultClassStart(firstDept?.id ?? null, activeYear?.id ?? null);
@@ -353,7 +371,7 @@ export default function DailyClassRoutine() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {canEdit && (
+          {canCreate && (
             <button type="button" className="btn text-xs" disabled={!rt.tableReady} onClick={openNewRoutine}>
               <Plus className="h-4 w-4" aria-hidden="true" /> {tx("नयाँ रूटिन बनाउनुहोस्", "New routine")}
             </button>
@@ -447,7 +465,7 @@ export default function DailyClassRoutine() {
             >
               <Eye className="h-3.5 w-3.5" aria-hidden="true" /> {tx("प्रिन्ट दृश्य", "Print view")}
             </button>
-            {canEdit && (
+            {canEditActive && (
               <button
                 type="button"
                 onClick={() => setMode("build")}
@@ -465,7 +483,7 @@ export default function DailyClassRoutine() {
             </button>
           </div>
 
-          {activeRoutine && canEdit && (
+          {activeRoutine && canEditActive && (
             <>
               <button type="button" className="btn-ghost px-2.5 py-1 text-xs" onClick={openCopyModal} title={tx("अर्को वर्ष वा सिफ्टमा सार्नुहोस्", "Copy to another year/shift")}>
                 <Copy className="h-3.5 w-3.5" aria-hidden="true" /> {tx("अर्को वर्षमा सार्नुहोस्", "Copy to year")}
@@ -515,7 +533,7 @@ export default function DailyClassRoutine() {
       )}
 
       {/* MODE 2: SMART BUILDER */}
-      {mode === "build" && activeRoutine && canEdit && (
+      {mode === "build" && activeRoutine && canEditActive && (
         <RoutineSmartBuilder
           routine={activeRoutine}
           classes={rt.classes}
@@ -631,7 +649,7 @@ export default function DailyClassRoutine() {
                     <label className="text-xs font-medium text-slate-600 dark:text-slate-300">{tx("विभाग *", "Department *")}</label>
                     <select className="field mt-1 text-sm" value={draft.department_id ?? ""} onChange={(e) => handleChangeDraftDepartment(e.target.value)}>
                       <option value="">{tx("विभाग छान्नुहोस्…", "Select department…")}</option>
-                      {rt.departments.map((d) => (
+                      {editableDepartments.map((d) => (
                         <option key={d.id} value={d.id}>{pick(d.name, d.name_en)}</option>
                       ))}
                     </select>

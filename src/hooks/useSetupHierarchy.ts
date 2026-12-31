@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "../lib/supabase";
 import { useAuthStore } from "../lib/store";
+import { useAuth } from "../lib/auth";
 import { useT } from "../lib/i18n";
 import {
   useDepartments,
@@ -134,12 +135,40 @@ function useActiveAcademicYear(orgId: string | null): string | null {
  */
 export function useSetupHierarchy(): SetupHierarchyResult {
   const { tx } = useT();
+  const { can, activeMemberships } = useAuth();
   const orgId = useAuthStore((s) => s.currentCampusId);
   const academicYearId = useActiveAcademicYear(orgId);
   const [values, setValues] = useState<SetupHierarchyValues>(EMPTY_SETUP_VALUES);
   const [submitting, setSubmitting] = useState(false);
 
-  const departments = useDepartments(orgId);
+  const myDeptIds = useMemo(
+    () =>
+      activeMemberships
+        .filter((m) => m.role === "department_head" && m.department_id)
+        .map((m) => m.department_id as string),
+    [activeMemberships]
+  );
+
+  const rawDepartments = useDepartments(orgId);
+  const departments: ListState<DepartmentRow> = useMemo(() => {
+    if (can.campusAdmin || !can.deptHead) return rawDepartments;
+    return {
+      ...rawDepartments,
+      items: rawDepartments.items.filter((d) => myDeptIds.includes(d.id)),
+    };
+  }, [rawDepartments, can.campusAdmin, can.deptHead, myDeptIds]);
+
+  useEffect(() => {
+    if (
+      !can.campusAdmin &&
+      can.deptHead &&
+      !values.departmentId &&
+      departments.status === "ready" &&
+      departments.items.length === 1
+    ) {
+      setValues((v) => ({ ...v, departmentId: departments.items[0].id }));
+    }
+  }, [can.campusAdmin, can.deptHead, values.departmentId, departments.status, departments.items]);
   const programs = usePrograms(values.departmentId || null);
   const classes = useClasses(values.programId || null, academicYearId);
   const sections = useSections(values.classId || null);
@@ -243,12 +272,38 @@ export function useSetupHierarchy(): SetupHierarchyResult {
         // अंग्रेजी नाम डिफल्ट; नेपाली नाम वैकल्पिक
         const primaryName = neName || enName;
         const englishName = enName || null;
+        const codeTrim = values.newSubjectCode.trim();
+        const primaryNorm = primaryName.trim().toLowerCase();
+        const enNorm = enName.toLowerCase();
+        const codeNorm = codeTrim.toLowerCase();
+
+        // एउटै विभागमा नाम र कोड दुवै मिल्ने सक्रिय विषय पहिले नै छ कि जाँच गर्ने
+        const existingRes = await supabase
+          .from("subjects")
+          .select("id,name,name_en,code")
+          .eq("department_id", values.departmentId)
+          .is("archived_at", null);
+        if (!existingRes.error && existingRes.data) {
+          const existingList = (existingRes.data as unknown) as { id: string; name: string; name_en: string | null; code: string | null }[];
+          const isDup = existingList.some((sub) => {
+            const sName = (sub.name ?? "").trim().toLowerCase();
+            const sEn = (sub.name_en ?? "").trim().toLowerCase();
+            const sCode = (sub.code ?? "").trim().toLowerCase();
+            const nameMatches = sName === primaryNorm || (enNorm !== "" && (sEn === enNorm || sName === enNorm));
+            return nameMatches && sCode === codeNorm;
+          });
+          if (isDup) {
+            toast.error(tx("यो विषय (नाम र कोड) पहिले नै छ। कृपया पहिले बनेको विषय छान्नुहोस् वा फरक कोड लेख्नुहोस्।", "This subject (name and code) already exists. Please select the existing subject or use a different code."));
+            return false;
+          }
+        }
+
         const baseSub = {
           org_id: orgId,
           department_id: values.departmentId,
           name: primaryName,
           name_en: englishName,
-          code: values.newSubjectCode.trim() || null,
+          code: codeTrim || null,
         };
         const extSub = {
           ...baseSub,
@@ -262,8 +317,26 @@ export function useSetupHierarchy(): SetupHierarchyResult {
         if (ins.error && /column .* does not exist/i.test(ins.error.message)) {
           ins = await supabase.from("subjects").insert(baseSub).select("id").single();
         }
-        if (ins.error) throw new Error(ins.error.message);
+        if (ins.error) {
+          if (ins.error.code === "23505" || /duplicate key|unique constraint/i.test(ins.error.message)) {
+            toast.error(tx("यो विषय पहिले नै छ। कृपया पहिले बनेको विषय छान्नुहोस् वा फरक नाम/कोड लेख्नुहोस्।", "This subject already exists. Please select the existing subject or use a different name/code."));
+            return false;
+          }
+          throw new Error(ins.error.message);
+        }
         subjectId = (ins.data as { id: string }).id;
+      }
+
+      const existingLinkRes = await supabase
+        .from("class_subjects")
+        .select("id")
+        .eq("class_id", values.classId)
+        .eq("subject_id", subjectId)
+        .is("archived_at", null)
+        .maybeSingle();
+      if (!existingLinkRes.error && existingLinkRes.data) {
+        toast.error(tx("यो विषय यस कक्षामा पहिले नै जोडिएको छ।", "This subject is already assigned to this class."));
+        return false;
       }
 
       const baseLink = {

@@ -131,7 +131,7 @@ export default function SetupHierarchyForm({ model, onSuccess, onCancel }: Setup
       {/* २. विषय छनोट (कक्षा अनुसार फिल्टर) वा नयाँ विषय (अंग्रेजी डिफल्ट, नेपाली वैकल्पिक) */}
       <div className="grid gap-3 rounded-xl border border-indigo-100 bg-indigo-50/40 p-3.5 dark:border-indigo-900/60 dark:bg-indigo-950/20 sm:grid-cols-2">
         <div>
-          <label className={label}>{tx("यस कक्षाका मौजुदा विषय", "Existing subjects of this class")}</label>
+          <label className={label}>{tx("यस विभागका मौजुदा विषय", "Existing subjects in this department")}</label>
           <select
             className="field text-sm"
             value={values.subjectId}
@@ -149,8 +149,8 @@ export default function SetupHierarchyForm({ model, onSuccess, onCancel }: Setup
               </option>
             ))}
           </select>
-          {hasClass && statusHint(subjects, tx("यस कक्षामा पहिले दर्ता भएका विषय छैनन् — दायाँतिर नयाँ थप्नुहोस्।", "No existing subjects for this class yet — add a new one on the right."), tx) && (
-            <p className={hint}>{statusHint(subjects, tx("यस कक्षामा पहिले दर्ता भएका विषय छैनन् — दायाँतिर नयाँ थप्नुहोस्।", "No existing subjects for this class yet — add a new one on the right."), tx)}</p>
+          {hasClass && statusHint(subjects, tx("यस विभागमा पहिले दर्ता भएका विषय छैनन् — दायाँतिर नयाँ थप्नुहोस्।", "No existing subjects in this department yet — add a new one on the right."), tx) && (
+            <p className={hint}>{statusHint(subjects, tx("यस विभागमा पहिले दर्ता भएका विषय छैनन् — दायाँतिर नयाँ थप्नुहोस्।", "No existing subjects in this department yet — add a new one on the right."), tx)}</p>
           )}
         </div>
 
@@ -196,7 +196,7 @@ export default function SetupHierarchyForm({ model, onSuccess, onCancel }: Setup
           >
             <option value="">{tx("पछि तोक्नुहोस्", "Assign later")}</option>
             {teachers.items.map((t) => (
-              <option key={t.user_id} value={t.user_id}>{t.full_name}</option>
+              <option key={t.user_id} value={t.user_id}>{t.full_name}{t.isAdmin ? " (Admin)" : ""}</option>
             ))}
           </select>
         </div>

@@ -106,7 +106,7 @@ export default function App() {
         <Route path="department/sqc-comparison" element={<RequireRole ok={can.campusAdmin || can.deptHead || can.superAdmin}><SqcTeacherComparison /></RequireRole>} />
         <Route path="department/routine" element={<RequireRole ok={can.student || can.teacher || can.deptHead || can.campusAdmin || can.superAdmin}><DailyClassRoutine /></RequireRole>} />
         <Route path="plans" element={<RequireRole ok={can.teacher || can.deptHead || can.campusAdmin}><Plans /></RequireRole>} />
-        <Route path="diary" element={<RequireRole ok={can.teacher}><Diary /></RequireRole>} />
+        <Route path="diary" element={<RequireRole ok={can.teacher || can.deptHead || can.campusAdmin}><Diary /></RequireRole>} />
         <Route path="students" element={<RequireRole ok={can.campusAdmin || can.deptHead}><Students /></RequireRole>} />
         <Route path="campus" element={<RequireRole ok={can.campusAdmin}><Campus /></RequireRole>} />
         <Route path="departments" element={<RequireRole ok={can.campusAdmin}><Departments /></RequireRole>} />
