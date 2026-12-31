@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { ClipboardCheck, AlertCircle, BarChart3, Settings2, FileSpreadsheet, Plus, Users, BookMarked } from "lucide-react";
+import { ClipboardCheck, AlertCircle, BarChart3, Settings2, FileSpreadsheet, Plus, Users, BookMarked, CheckCircle2, XCircle, Clock, User } from "lucide-react";
 import { useT } from "../lib/i18n";
 import { useAuth } from "../lib/auth";
 import { useAuthStore } from "../lib/store";
 import { todayIso } from "../lib/calendarDays";
 import { logAudit } from "../lib/audit";
-import { isClassHeldStatus, minutesDiff } from "../lib/sqcHelpers";
+import { computeAutoRemark, formatDuration, formatTimeRange12h, isClassHeldStatus, minutesDiff } from "../lib/sqcHelpers";
+import { displayDate } from "../lib/dates";
+import BsDateInput from "../components/common/BsDateInput";
 import { deleteRecordById, toggleRecordActive } from "../lib/recordCrud";
 import RecordActionsBar from "../components/common/RecordActionsBar";
 import SqcPeriodTimesSetup from "../components/sqc/SqcPeriodTimesSetup";
@@ -46,8 +48,11 @@ export default function SqcPortal() {
   const [scheduledStart, setScheduledStart] = useState("06:30");
   const [scheduledEnd, setScheduledEnd] = useState("07:20");
   const [timeSourceNote, setTimeSourceNote] = useState("");
-  const [actualArrival, setActualArrival] = useState("06:30");
-  const [actualDeparture, setActualDeparture] = useState("07:20");
+  const [actualArrival, setActualArrival] = useState("");
+  const [actualDeparture, setActualDeparture] = useState("");
+  const [notHeldReason, setNotHeldReason] = useState("Teacher Absent");
+  const [notHeldNote, setNotHeldNote] = useState("");
+  const [swappedNote, setSwappedNote] = useState("");
   const [presentStudents, setPresentStudents] = useState("");
   const [totalStudents, setTotalStudents] = useState("");
   const [topicCovered, setTopicCovered] = useState("");
@@ -130,22 +135,26 @@ export default function SqcPortal() {
       return;
     }
     setBusy(true);
+    const held = teacherStatus === "taught" || teacherStatus === "substitute";
+    const composedRemarks = held
+      ? [swappedNote.trim() ? `[Swapped: ${swappedNote.trim()}]` : "", remarks.trim()].filter(Boolean).join(" ")
+      : [`[Reason: ${notHeldReason}]`, notHeldNote.trim(), remarks.trim()].filter(Boolean).join(" ");
     const err = await sqc.addLog({
       classSubjectId: csId,
       sectionId: secId,
       logDate,
       periodNo,
-      teacherStatus,
+      teacherStatus: held ? "taught" : "not_taught",
       scheduledStart,
       scheduledEnd,
-      actualArrival,
-      actualDeparture,
-      presentStudents: presentStudents ? Number(presentStudents) : null,
-      totalStudents: totalStudents ? Number(totalStudents) : null,
-      topicCovered,
-      creativeActivities,
-      qualityRating,
-      remarks,
+      actualArrival: held ? actualArrival : "",
+      actualDeparture: held ? actualDeparture : "",
+      presentStudents: held && presentStudents ? Number(presentStudents) : null,
+      totalStudents: held && totalStudents ? Number(totalStudents) : null,
+      topicCovered: held ? topicCovered : "",
+      creativeActivities: held ? creativeActivities : "",
+      qualityRating: held ? qualityRating : null,
+      remarks: composedRemarks,
     });
     setBusy(false);
     if (err) {
@@ -158,9 +167,13 @@ export default function SqcPortal() {
       entityType: "sqc_log",
       summary: `SQC log ${logDate} P${periodNo} (${teacherStatus})`,
     });
+    setActualArrival("");
+    setActualDeparture("");
     setTopicCovered("");
     setCreativeActivities("");
     setRemarks("");
+    setNotHeldNote("");
+    setSwappedNote("");
     setPresentStudents("");
     setTotalStudents("");
   };
@@ -311,86 +324,177 @@ export default function SqcPortal() {
             <form onSubmit={submitLog} className="card space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-semibold">{tx("नयाँ कक्षा अनुगमन अभिलेख", "New class monitoring log")}</h2>
-                {timeSourceNote && (
-                  <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
-                    {timeSourceNote}
-                  </span>
-                )}
+                <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700 num dark:bg-indigo-950 dark:text-indigo-300">
+                  {displayDate(logDate, "bs")}
+                </span>
               </div>
+
+              {/* 1. Date (BS) + 2. Subject (auto-shows Teacher) + 3. Period (auto-shows Assigned time) */}
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="sm:col-span-2">
-                  <label className="text-xs text-slate-500">{tx("कक्षा, सेक्सन र विषय *", "Class, section & subject *")}</label>
+                  <label className="text-xs font-medium text-slate-600 dark:text-slate-300">{tx("विषय र कक्षा छान्नुहोस् *", "Subject & Class *")}</label>
                   <select className="field mt-1" required value={selectedOpt} onChange={(e) => setSelectedOpt(e.target.value)}>
                     <option value="">{tx("कक्षा र विषय छनोट गर्नुहोस्…", "Select class & subject…")}</option>
                     {sqc.options.map((o) => (
                       <option key={`${o.classSubjectId}|${o.sectionId}`} value={`${o.classSubjectId}|${o.sectionId}`}>
-                        {o.label}{o.teacherName ? ` — ${o.teacherName}` : ""}
+                        {o.label}
                       </option>
                     ))}
                   </select>
+                  {selectedOpt && optMap.get(selectedOpt) && (
+                    <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200">
+                      <User className="h-3.5 w-3.5" aria-hidden="true" />
+                      {tx("शिक्षक:", "Teacher:")} {optMap.get(selectedOpt)?.teacherName || tx("नतोकिएको", "Not assigned")}
+                    </div>
+                  )}
                 </div>
+
                 <div>
-                  <label className="text-xs text-slate-500">{tx("मिति *", "Date *")}</label>
-                  <input className="field mt-1" type="date" required value={logDate} onChange={(e) => setLogDate(e.target.value)} />
+                  <BsDateInput
+                    label={tx("मिति (BS) *", "Date (BS) *")}
+                    value={logDate}
+                    onChange={(v) => { if (v) setLogDate(v); }}
+                  />
                 </div>
+
                 <div>
-                  <label className="text-xs text-slate-500">{tx("घण्टी (Period) *", "Period *")}</label>
+                  <div className="flex items-center justify-between gap-1">
+                    <label className="text-xs font-medium text-slate-600 dark:text-slate-300">{tx("पिरियड *", "Period *")}</label>
+                    {(scheduledStart || scheduledEnd) && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 num dark:text-indigo-300">
+                        <Clock className="h-3 w-3" aria-hidden="true" />
+                        {formatTimeRange12h(scheduledStart, scheduledEnd)}
+                      </span>
+                    )}
+                  </div>
                   <select className="field mt-1" value={periodNo} onChange={(e) => setPeriodNo(Number(e.target.value))}>
                     {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-                      <option key={n} value={n}>{tx(`घण्टी ${n}`, `Period ${n}`)}</option>
+                      <option key={n} value={n}>{tx(`Period ${n}`, `Period ${n}`)}</option>
                     ))}
                   </select>
+                  {timeSourceNote && (
+                    <p className="mt-1 text-[10px] text-slate-500">{timeSourceNote}</p>
+                  )}
                 </div>
-
-                <div>
-                  <label className="text-xs text-slate-500">{tx("कक्षाको स्थिति", "Teacher status")}</label>
-                  <select className="field mt-1" value={teacherStatus} onChange={(e) => setTeacherStatus(e.target.value as TeacherStatus)}>
-                    <option value="taught">{tx("पढाइ भयो", "Taught")}</option>
-                    <option value="not_taught">{tx("पढाइ भएन", "Not taught")}</option>
-                    <option value="substitute">{tx("वैकल्पिक शिक्षक", "Substitute")}</option>
-                    <option value="holiday">{tx("बिदा", "Holiday")}</option>
-                    <option value="cancelled">{tx("रद्द", "Cancelled")}</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-xs text-slate-500">{tx("तोकिएको सुरु समय", "Scheduled start")}</label>
-                  <input className="field mt-1" type="time" value={scheduledStart} onChange={(e) => setScheduledStart(e.target.value)} />
-                </div>
-                <div>
-                  <label className="text-xs text-slate-500">{tx("तोकिएको समाप्त समय", "Scheduled end")}</label>
-                  <input className="field mt-1" type="time" value={scheduledEnd} onChange={(e) => setScheduledEnd(e.target.value)} />
-                </div>
-                <div>
-                  <label className="text-xs text-slate-500">{tx("गुणस्तर मूल्याङ्कन", "Quality rating")}</label>
-                  <select className="field mt-1" value={qualityRating} onChange={(e) => setQualityRating(Number(e.target.value))}>
-                    {[5, 4, 3, 2, 1].map((n) => (
-                      <option key={n} value={n}>{`${n} / 5`}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-xs text-slate-500">{tx("वास्तविक आगमन समय", "Actual arrival")}</label>
-                  <input className="field mt-1" type="time" value={actualArrival} onChange={(e) => setActualArrival(e.target.value)} />
-                </div>
-                <div>
-                  <label className="text-xs text-slate-500">{tx("वास्तविक प्रस्थान समय", "Actual departure")}</label>
-                  <input className="field mt-1" type="time" value={actualDeparture} onChange={(e) => setActualDeparture(e.target.value)} />
-                </div>
-                <div>
-                  <label className="text-xs text-slate-500">{tx("उपस्थित विद्यार्थी", "Present students")}</label>
-                  <input className="field mt-1" type="number" min={0} placeholder="e.g. 28" value={presentStudents} onChange={(e) => setPresentStudents(e.target.value)} />
-                </div>
-                <div>
-                  <label className="text-xs text-slate-500">{tx("कुल विद्यार्थी", "Total students")}</label>
-                  <input className="field mt-1" type="number" min={0} placeholder="e.g. 35" value={totalStudents} onChange={(e) => setTotalStudents(e.target.value)} />
-                </div>
-
-                <input className="field sm:col-span-2" placeholder={tx("पढाइएको विषयवस्तु / एकाइ", "Topic covered")} value={topicCovered} onChange={(e) => setTopicCovered(e.target.value)} />
-                <input className="field sm:col-span-2" placeholder={tx("रचनात्मक / विशेष गतिविधिहरू", "Creative / special activities")} value={creativeActivities} onChange={(e) => setCreativeActivities(e.target.value)} />
-                <input className="field sm:col-span-2 lg:col-span-4" placeholder={tx("अन्य टिप्पणी / कैफियत (वैकल्पिक)", "Remarks (optional)")} value={remarks} onChange={(e) => setRemarks(e.target.value)} />
               </div>
-              <button type="submit" disabled={busy} className="btn">
+
+              {/* 4. Class Held / Not Held Toggle */}
+              <div className="space-y-2">
+                <span className="block text-xs font-medium text-slate-600 dark:text-slate-300">{tx("कक्षा स्थिति", "Class Status")}</span>
+                <div className="grid grid-cols-2 gap-2 sm:max-w-sm">
+                  <button
+                    type="button"
+                    onClick={() => setTeacherStatus("taught")}
+                    className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${
+                      teacherStatus === "taught" || teacherStatus === "substitute"
+                        ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    }`}
+                  >
+                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                    {tx("पढाइ भयो (Held)", "Class Held")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTeacherStatus("not_taught")}
+                    className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${
+                      teacherStatus !== "taught" && teacherStatus !== "substitute"
+                        ? "border-rose-600 bg-rose-600 text-white shadow-sm"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    }`}
+                  >
+                    <XCircle className="h-4 w-4" aria-hidden="true" />
+                    {tx("पढाइ भएन (Not Held)", "Not Held")}
+                  </button>
+                </div>
+              </div>
+
+              {/* NOT HELD: Only Reason + Short Note (No Arrival/Departure/Topic!) */}
+              {teacherStatus !== "taught" && teacherStatus !== "substitute" ? (
+                <div className="space-y-3 rounded-xl border border-rose-200 bg-rose-50/50 p-4 dark:border-rose-900/60 dark:bg-rose-950/20">
+                  <div>
+                    <label className="text-xs font-semibold text-rose-800 dark:text-rose-200">{tx("पढाइ नहुनुको कारण *", "Reason for Not Held *")}</label>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {["Teacher Absent", "Students Absent", "Program", "Other"].map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => setNotHeldReason(r)}
+                          className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                            notHeldReason === r
+                              ? "bg-rose-600 text-white"
+                              : "border border-rose-200 bg-white text-rose-700 hover:bg-rose-100 dark:border-rose-800 dark:bg-slate-900 dark:text-rose-300"
+                          }`}
+                        >
+                          {r}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <input
+                    className="field bg-white dark:bg-slate-900"
+                    placeholder={tx("छोटो कारण वा थप विवरण लेख्नुहोस्…", "Short reason or note…")}
+                    value={notHeldNote}
+                    onChange={(e) => setNotHeldNote(e.target.value)}
+                  />
+                </div>
+              ) : (
+                /* CLASS HELD: Actual Times (blank by default), live preview, Swapped note, Topic, Activities, Remarks */
+                <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/30 p-4 dark:border-emerald-900/50 dark:bg-emerald-950/10">
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <div>
+                      <label className="text-xs font-medium text-slate-600 dark:text-slate-300">{tx("शिक्षक आएको समय", "Actual arrival")}</label>
+                      <input className="field mt-1 bg-white dark:bg-slate-900" type="time" value={actualArrival} onChange={(e) => setActualArrival(e.target.value)} />
+                    </div>
+                    <div>
+                      <label className="text-xs font-medium text-slate-600 dark:text-slate-300">{tx("शिक्षक गएको समय", "Actual departure")}</label>
+                      <input className="field mt-1 bg-white dark:bg-slate-900" type="time" value={actualDeparture} onChange={(e) => setActualDeparture(e.target.value)} />
+                    </div>
+                    <div>
+                      <label className="text-xs font-medium text-slate-600 dark:text-slate-300">{tx("उपस्थित विद्यार्थी", "Present students")}</label>
+                      <input className="field mt-1 bg-white dark:bg-slate-900" type="number" min={0} placeholder="e.g. 28" value={presentStudents} onChange={(e) => setPresentStudents(e.target.value)} />
+                    </div>
+                    <div>
+                      <label className="text-xs font-medium text-slate-600 dark:text-slate-300">{tx("कुल विद्यार्थी", "Total students")}</label>
+                      <input className="field mt-1 bg-white dark:bg-slate-900" type="number" min={0} placeholder="e.g. 35" value={totalStudents} onChange={(e) => setTotalStudents(e.target.value)} />
+                    </div>
+                  </div>
+
+                  {(actualArrival || actualDeparture) && (
+                    <div className="flex flex-wrap items-center gap-2 rounded-lg bg-white px-3 py-2 text-xs text-slate-700 ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700">
+                      <span className="font-semibold text-indigo-700 dark:text-indigo-300">
+                        {tx("समय गणना:", "Time check:")}
+                      </span>
+                      {computeAutoRemark(scheduledStart, scheduledEnd, actualArrival || null, actualDeparture || null, tx).map((n) => (
+                        <span key={n} className="rounded-full bg-indigo-50 px-2 py-0.5 font-medium text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300">{n}</span>
+                      ))}
+                      {actualArrival && actualDeparture && (
+                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700 num dark:bg-emerald-950/70 dark:text-emerald-300">
+                          {tx("कक्षा अवधि:", "In class:")} {formatDuration(minutesDiff(actualArrival, actualDeparture))}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <input className="field bg-white dark:bg-slate-900" placeholder={tx("पढाइएको विषयवस्तु / पाठ (Topic covered)", "Topic covered")} value={topicCovered} onChange={(e) => setTopicCovered(e.target.value)} />
+                    <input className="field bg-white dark:bg-slate-900" placeholder={tx("कक्षाका गतिविधिहरू (Activities)", "Creative / class activities")} value={creativeActivities} onChange={(e) => setCreativeActivities(e.target.value)} />
+                    <input className="field bg-white dark:bg-slate-900" placeholder={tx("अन्य टिप्पणी / कैफियत (Remarks)", "Remarks (optional)")} value={remarks} onChange={(e) => setRemarks(e.target.value)} />
+                    <input className="field bg-white dark:bg-slate-900" placeholder={tx("पिरियड साटिएको नोट (ऐच्छिक: जस्तै P3 → P1)", "Swapped period note (optional, e.g. P3 → P1)")} value={swappedNote} onChange={(e) => setSwappedNote(e.target.value)} />
+                  </div>
+
+                  <div className="sm:w-44">
+                    <label className="text-xs font-medium text-slate-600 dark:text-slate-300">{tx("गुणस्तर मूल्याङ्कन", "Quality rating")}</label>
+                    <select className="field mt-1 bg-white dark:bg-slate-900" value={qualityRating} onChange={(e) => setQualityRating(Number(e.target.value))}>
+                      {[5, 4, 3, 2, 1].map((n) => (
+                        <option key={n} value={n}>{`${n} / 5`}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              <button type="submit" disabled={busy} className="btn w-full justify-center sm:w-auto">
                 <Plus className="h-4 w-4" aria-hidden="true" /> {tx("अभिलेख सुरक्षित गर्नुहोस्", "Save SQC log")}
               </button>
             </form>

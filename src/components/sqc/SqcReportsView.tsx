@@ -4,7 +4,8 @@ import { FileText, FileSpreadsheet, Printer, Search, RotateCcw, X, Save } from "
 import { useT } from "../../lib/i18n";
 import { displayDate } from "../../lib/dates";
 import { downloadWord, downloadExcel, printOrPdf, type ExportTable } from "../../lib/exporters";
-import { computeAutoRemark, formatDuration, isClassHeldStatus, minutesDiff } from "../../lib/sqcHelpers";
+import { computeAutoRemark, formatDuration, formatTimeRange12h, isClassHeldStatus, minutesDiff } from "../../lib/sqcHelpers";
+import BsDateInput from "../common/BsDateInput";
 import { deleteRecordById, toggleRecordActive } from "../../lib/recordCrud";
 import RecordActionsBar from "../common/RecordActionsBar";
 import { useReportOrg } from "../reports/ReportLetterhead";
@@ -159,7 +160,7 @@ export default function SqcReportsView({
     campusLogo: org?.logo_url ?? undefined,
     lang,
     meta: [
-      [tx("अवधि", "Date range"), `${fromDate || "—"} → ${toDate || "—"}`],
+      [tx("अवधि (BS)", "Date range (BS)"), `${fromDate ? displayDate(fromDate, "bs") : "—"} → ${toDate ? displayDate(toDate, "bs") : "—"}`],
       [tx("कुल अभिलेख", "Total records"), String(filtered.length)],
       [tx("पढाइ भएका", "Classes held"), String(filtered.filter((l) => isClassHeldStatus(l.teacherStatus)).length)],
     ],
@@ -180,13 +181,13 @@ export default function SqcReportsView({
       const dur = minutesDiff(l.actualArrival, l.actualDeparture);
       const auto = computeAutoRemark(l.scheduledStart, l.scheduledEnd, l.actualArrival, l.actualDeparture, tx);
       return [
-        displayDate(l.logDate, datePref),
+        displayDate(l.logDate, "bs"),
         l.periodNo,
         `${opt?.label ?? "—"}${opt?.teacherName ? ` · ${opt.teacherName}` : ""}`,
         l.presentStudents !== null || l.totalStudents !== null
           ? `${l.presentStudents ?? "—"} / ${l.totalStudents ?? "—"}`
           : "—",
-        l.scheduledStart ? `${l.scheduledStart}${l.scheduledEnd ? `–${l.scheduledEnd}` : ""}` : "—",
+        formatTimeRange12h(l.scheduledStart, l.scheduledEnd) || "—",
         `${l.actualArrival ?? "—"} → ${l.actualDeparture ?? "—"}`,
         formatDuration(dur),
         statusText(l.teacherStatus),
@@ -224,8 +225,8 @@ export default function SqcReportsView({
         </div>
 
         <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-8">
-          <input type="date" className="field py-1.5 text-xs" value={fromDate} onChange={(e) => setFromDate(e.target.value)} title={tx("देखि मिति", "From date")} />
-          <input type="date" className="field py-1.5 text-xs" value={toDate} onChange={(e) => setToDate(e.target.value)} title={tx("सम्म मिति", "To date")} />
+          <BsDateInput label={tx("देखि (BS)", "From (BS)")} optional value={fromDate} onChange={setFromDate} />
+          <BsDateInput label={tx("सम्म (BS)", "To (BS)")} optional value={toDate} onChange={setToDate} />
           <select className="field py-1.5 text-xs" value={classFilter} onChange={(e) => setClassFilter(e.target.value)}>
             <option value="">{tx("सबै कक्षा", "All classes")}</option>
             {classNames.map((c) => <option key={c} value={c}>{c}</option>)}
@@ -304,7 +305,7 @@ export default function SqcReportsView({
                     className={`cursor-pointer border-b border-slate-100 transition-colors hover:bg-indigo-50/50 dark:border-slate-800 dark:hover:bg-slate-800/40 ${!l.isActive ? "opacity-60" : ""}`}
                   >
                     <td className="px-2 py-2 whitespace-nowrap font-medium">
-                      <div>{displayDate(l.logDate, datePref)}</div>
+                      <div>{displayDate(l.logDate, "bs")}</div>
                       <span className="text-[11px] text-slate-500">{`P${l.periodNo}`}</span>
                     </td>
                     <td className="px-2 py-2">
@@ -394,7 +395,7 @@ export default function SqcReportsView({
                   {optMap.get(`${selectedLog.classSubjectId}|${selectedLog.sectionId}`)?.label ?? "SQC Log"}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  {displayDate(selectedLog.logDate, datePref)} · {`P${selectedLog.periodNo}`}
+                  {displayDate(selectedLog.logDate, "bs")} · {`P${selectedLog.periodNo}`}
                   {optMap.get(`${selectedLog.classSubjectId}|${selectedLog.sectionId}`)?.teacherName
                     ? ` · ${optMap.get(`${selectedLog.classSubjectId}|${selectedLog.sectionId}`)?.teacherName}`
                     : ""}
