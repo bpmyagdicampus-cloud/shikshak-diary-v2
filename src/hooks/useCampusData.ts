@@ -24,6 +24,7 @@ export interface ClassRow {
   id: string;
   name: string;
   name_en: string | null;
+  department_id?: string | null;
   program_id: string | null;
   academic_year_id: string;
 }
@@ -127,40 +128,53 @@ export function useDepartments(orgId: string | null): ListState<DepartmentRow> {
   );
 }
 
-export function usePrograms(departmentId: string | null): ListState<ProgramRow> {
-  return useList<ProgramRow>(!!departmentId, [departmentId], async () => {
-    const res = await supabase
+export function usePrograms(departmentId: string | null, orgId?: string | null): ListState<ProgramRow> {
+  return useList<ProgramRow>(!!departmentId || !!orgId, [departmentId ?? "", orgId ?? ""], async () => {
+    let q = supabase
       .from("programs")
       .select("id,name,name_en,full_name,department_id")
-      .eq("department_id", departmentId ?? "")
       .is("archived_at", null)
       .order("name");
+    if (departmentId) q = q.eq("department_id", departmentId);
+    else if (orgId) q = q.eq("org_id", orgId);
+
+    const res = await q;
     if (res.error && /column .* does not exist/i.test(res.error.message)) {
-      return rowsOf<ProgramRow>(
-        supabase
-          .from("programs")
-          .select("id,name,name_en,department_id")
-          .eq("department_id", departmentId ?? "")
-          .is("archived_at", null)
-          .order("name")
-      );
+      let fb = supabase
+        .from("programs")
+        .select("id,name,name_en,department_id")
+        .is("archived_at", null)
+        .order("name");
+      if (departmentId) fb = fb.eq("department_id", departmentId);
+      else if (orgId) fb = fb.eq("org_id", orgId);
+      return rowsOf<ProgramRow>(fb);
     }
     if (res.error) throw new Error(res.error.message);
     return ((res.data ?? []) as unknown) as ProgramRow[];
   });
 }
 
-export function useClasses(programId: string | null, academicYearId: string | null): ListState<ClassRow> {
-  return useList<ClassRow>(!!programId && !!academicYearId, [programId, academicYearId], () =>
-    rowsOf<ClassRow>(
-      supabase
+export function useClasses(
+  programId: string | null,
+  academicYearId: string | null,
+  orgId?: string | null,
+  departmentId?: string | null
+): ListState<ClassRow> {
+  return useList<ClassRow>(
+    !!academicYearId && (!!programId || !!departmentId || !!orgId),
+    [programId ?? "", academicYearId ?? "", orgId ?? "", departmentId ?? ""],
+    () => {
+      let q = supabase
         .from("classes")
-        .select("id,name,name_en,program_id,academic_year_id")
-        .eq("program_id", programId ?? "")
+        .select("id,name,name_en,department_id,program_id,academic_year_id")
         .eq("academic_year_id", academicYearId ?? "")
         .is("archived_at", null)
-        .order("name")
-    )
+        .order("name");
+      if (programId) q = q.eq("program_id", programId);
+      else if (departmentId) q = q.eq("department_id", departmentId);
+      else if (orgId) q = q.eq("org_id", orgId);
+      return rowsOf<ClassRow>(q);
+    }
   );
 }
 
@@ -182,19 +196,20 @@ export function useSections(classId: string | null): ListState<SectionRow> {
 /* ------------------------------------------------------------------ */
 
 /**
- * छानिएको विभागका सबै सक्रिय विषय फर्काउँछ (Admin र Department Head दुवैले विभागका मौजुदा विषय देख्न र छान्न)।
+ * विभाग मात्र छान्दा त्यस विभागका सबै सक्रिय विषय फर्काउँछ;
+ * कक्षा पनि छान्दा सोही कक्षा (र अघिल्ला वर्षका सोही नामका कक्षा) का विषय मात्र फर्काउँछ।
  */
 export function useSubjects(
   departmentId: string | null,
-  _programId?: string | null,
+  programId?: string | null,
   classId?: string | null,
-  _className?: string | null
+  className?: string | null
 ): ListState<SubjectRow> {
   return useList<SubjectRow>(
-    !!departmentId && !!classId,
-    [departmentId, classId ?? ""],
+    !!departmentId,
+    [departmentId ?? "", programId ?? "", classId ?? "", className ?? ""],
     async () => {
-      if (!departmentId || !classId) return [];
+      if (!departmentId) return [];
 
       let subRows: SubjectRow[] = [];
       const extRes = await supabase
@@ -218,7 +233,37 @@ export function useSubjects(
         subRows = ((extRes.data ?? []) as unknown) as SubjectRow[];
       }
 
-      return subRows;
+      // विभाग मात्र छानिएको छ (कक्षा छानिएको छैन) -> विभागका सबै विषय देखाउने
+      if (!classId) return subRows;
+
+      // कक्षा छानिएको छ -> यही कक्षा (वा सोही कार्यक्रममा यही नाम भएका अघिल्ला वर्षका कक्षा) का विषय मात्र देखाउने
+      let matchingClassIds = [classId];
+      if (programId && className) {
+        const sibRes = await supabase
+          .from("classes")
+          .select("id")
+          .eq("program_id", programId)
+          .eq("name", className);
+        if (!sibRes.error && sibRes.data) {
+          const ids = ((sibRes.data as unknown) as { id: string }[]).map((x) => x.id);
+          if (ids.length > 0) matchingClassIds = Array.from(new Set([classId, ...ids]));
+        }
+      }
+
+      const csRes = await supabase
+        .from("class_subjects")
+        .select("subject_id")
+        .in("class_id", matchingClassIds);
+      const linkedSubjectIds = new Set<string>(
+        !csRes.error && csRes.data
+          ? ((csRes.data as unknown) as { subject_id: string }[]).map((x) => x.subject_id)
+          : []
+      );
+
+      const matchingClassIdSet = new Set(matchingClassIds);
+      return subRows.filter(
+        (s) => linkedSubjectIds.has(s.id) || (!!s.class_id && matchingClassIdSet.has(s.class_id))
+      );
     }
   );
 }

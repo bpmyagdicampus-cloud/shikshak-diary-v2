@@ -169,8 +169,28 @@ export function useSetupHierarchy(): SetupHierarchyResult {
       setValues((v) => ({ ...v, departmentId: departments.items[0].id }));
     }
   }, [can.campusAdmin, can.deptHead, values.departmentId, departments.status, departments.items]);
-  const programs = usePrograms(values.departmentId || null);
-  const classes = useClasses(values.programId || null, academicYearId);
+  const rawPrograms = usePrograms(values.departmentId || null, orgId);
+  const programs: ListState<ProgramRow> = useMemo(() => {
+    if (can.campusAdmin || !can.deptHead) return rawPrograms;
+    return {
+      ...rawPrograms,
+      items: rawPrograms.items.filter((p) => myDeptIds.includes(p.department_id)),
+    };
+  }, [rawPrograms, can.campusAdmin, can.deptHead, myDeptIds]);
+
+  const rawClasses = useClasses(
+    values.programId || null,
+    academicYearId,
+    orgId,
+    values.departmentId || null
+  );
+  const classes: ListState<ClassRow> = useMemo(() => {
+    if (can.campusAdmin || !can.deptHead) return rawClasses;
+    return {
+      ...rawClasses,
+      items: rawClasses.items.filter((c) => !c.department_id || myDeptIds.includes(c.department_id)),
+    };
+  }, [rawClasses, can.campusAdmin, can.deptHead, myDeptIds]);
   const sections = useSections(values.classId || null);
 
   const selectedClassName = useMemo(
@@ -191,11 +211,27 @@ export function useSetupHierarchy(): SetupHierarchyResult {
     setValues((v) => ({ ...v, departmentId: id, programId: "", classId: "", sectionId: "", subjectId: "", teacherId: "" }));
   }, []);
   const setProgram = useCallback((id: string) => {
-    setValues((v) => ({ ...v, programId: id, classId: "", sectionId: "", subjectId: "" }));
-  }, []);
+    const picked = programs.items.find((p) => p.id === id);
+    setValues((v) => ({
+      ...v,
+      departmentId: picked?.department_id || v.departmentId,
+      programId: id,
+      classId: "",
+      sectionId: "",
+      subjectId: "",
+    }));
+  }, [programs.items]);
   const setClass = useCallback((id: string) => {
-    setValues((v) => ({ ...v, classId: id, sectionId: "", subjectId: "" }));
-  }, []);
+    const picked = classes.items.find((c) => c.id === id);
+    setValues((v) => ({
+      ...v,
+      departmentId: picked?.department_id || v.departmentId,
+      programId: picked?.program_id || v.programId,
+      classId: id,
+      sectionId: "",
+      subjectId: "",
+    }));
+  }, [classes.items]);
   const setSection = useCallback((id: string) => {
     setValues((v) => ({ ...v, sectionId: id }));
   }, []);
@@ -340,6 +376,7 @@ export function useSetupHierarchy(): SetupHierarchyResult {
       }
 
       const baseLink = {
+        org_id: orgId,
         class_id: values.classId,
         subject_id: subjectId,
         teacher_user_id: values.teacherId || null,

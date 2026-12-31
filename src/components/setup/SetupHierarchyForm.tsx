@@ -73,7 +73,7 @@ export default function SetupHierarchyForm({ model, onSuccess, onCancel }: Setup
           <select
             className="field text-sm"
             value={values.programId}
-            disabled={!hasDept || programs.status === "loading"}
+            disabled={programs.status === "loading"}
             onChange={(e) => model.setProgram(e.target.value)}
           >
             <option value="">{tx("कार्यक्रम छान्नुहोस्…", "Select program…")}</option>
@@ -93,7 +93,7 @@ export default function SetupHierarchyForm({ model, onSuccess, onCancel }: Setup
           <select
             className="field text-sm"
             value={values.classId}
-            disabled={!hasProgram || classes.status === "loading" || !model.academicYearId}
+            disabled={classes.status === "loading" || !model.academicYearId}
             onChange={(e) => model.setClass(e.target.value)}
           >
             <option value="">{tx("कक्षा छान्नुहोस्…", "Select class…")}</option>
@@ -104,8 +104,8 @@ export default function SetupHierarchyForm({ model, onSuccess, onCancel }: Setup
           {!model.academicYearId && (
             <p className={hint}>{tx("सक्रिय शैक्षिक वर्ष छैन", "No active academic year")}</p>
           )}
-          {hasProgram && model.academicYearId && statusHint(classes, tx("यस कार्यक्रममा कक्षा छैन", "No classes in this program"), tx) && (
-            <p className={hint}>{statusHint(classes, tx("यस कार्यक्रममा कक्षा छैन", "No classes in this program"), tx)}</p>
+          {model.academicYearId && statusHint(classes, hasProgram ? tx("यस कार्यक्रममा कक्षा छैन", "No classes in this program") : tx("कुनै कक्षा छैन", "No classes available"), tx) && (
+            <p className={hint}>{statusHint(classes, hasProgram ? tx("यस कार्यक्रममा कक्षा छैन", "No classes in this program") : tx("कुनै कक्षा छैन", "No classes available"), tx)}</p>
           )}
         </div>
 
@@ -131,16 +131,20 @@ export default function SetupHierarchyForm({ model, onSuccess, onCancel }: Setup
       {/* २. विषय छनोट (कक्षा अनुसार फिल्टर) वा नयाँ विषय (अंग्रेजी डिफल्ट, नेपाली वैकल्पिक) */}
       <div className="grid gap-3 rounded-xl border border-indigo-100 bg-indigo-50/40 p-3.5 dark:border-indigo-900/60 dark:bg-indigo-950/20 sm:grid-cols-2">
         <div>
-          <label className={label}>{tx("यस विभागका मौजुदा विषय", "Existing subjects in this department")}</label>
+          <label className={label}>
+            {hasClass
+              ? tx("यस कक्षाका मौजुदा विषय", "Existing subjects in this class")
+              : tx("यस विभागका मौजुदा विषय", "Existing subjects in this department")}
+          </label>
           <select
             className="field text-sm"
             value={values.subjectId}
-            disabled={!hasClass || creatingNew || subjects.status === "loading"}
+            disabled={!hasDept || creatingNew || subjects.status === "loading"}
             onChange={(e) => model.setSubject(e.target.value)}
           >
             <option value="">
-              {!hasClass
-                ? tx("पहिले कक्षा छान्नुहोस्…", "Select class first…")
+              {!hasDept
+                ? tx("पहिले विभाग वा कक्षा छान्नुहोस्…", "Select department or class first…")
                 : tx("छान्नुहोस्…", "Select…")}
             </option>
             {subjects.items.map((s) => (
@@ -149,8 +153,8 @@ export default function SetupHierarchyForm({ model, onSuccess, onCancel }: Setup
               </option>
             ))}
           </select>
-          {hasClass && statusHint(subjects, tx("यस विभागमा पहिले दर्ता भएका विषय छैनन् — दायाँतिर नयाँ थप्नुहोस्।", "No existing subjects in this department yet — add a new one on the right."), tx) && (
-            <p className={hint}>{statusHint(subjects, tx("यस विभागमा पहिले दर्ता भएका विषय छैनन् — दायाँतिर नयाँ थप्नुहोस्।", "No existing subjects in this department yet — add a new one on the right."), tx)}</p>
+          {hasDept && statusHint(subjects, hasClass ? tx("यस कक्षामा पहिले दर्ता भएका विषय छैनन् — दायाँतिर नयाँ थप्नुहोस्।", "No existing subjects in this class yet — add a new one on the right.") : tx("यस विभागमा पहिले दर्ता भएका विषय छैनन् — कक्षा छानेर दायाँतिर नयाँ थप्नुहोस्।", "No existing subjects in this department yet — select a class and add a new one on the right."), tx) && (
+            <p className={hint}>{statusHint(subjects, hasClass ? tx("यस कक्षामा पहिले दर्ता भएका विषय छैनन् — दायाँतिर नयाँ थप्नुहोस्।", "No existing subjects in this class yet — add a new one on the right.") : tx("यस विभागमा पहिले दर्ता भएका विषय छैनन् — कक्षा छानेर दायाँतिर नयाँ थप्नुहोस्।", "No existing subjects in this department yet — select a class and add a new one on the right."), tx)}</p>
           )}
         </div>
 
