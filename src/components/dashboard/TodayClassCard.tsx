@@ -144,7 +144,7 @@ export default function TodayClassCard() {
       const rIds = routines.map((r) => r.id);
       const rMap = new Map(routines.map((r) => [r.id, r.program_name]));
 
-      // Try selecting online_link; gracefully fallback if v33 SQL is not yet applied
+      // Try selecting online_link + days_of_week; gracefully fallback while preserving days_of_week
       const baseCols = "id,routine_id,row_id,slot_id,class_subject_id,subject_name,code_no,room_no,teacher_name,teacher_user_id";
       const firstRes = await supabase
         .from("daily_routine_entries")
@@ -155,12 +155,21 @@ export default function TodayClassCard() {
       let hasErr = Boolean(firstRes.error);
 
       if (hasErr) {
-        const fbRes = await supabase
+        const fbDays = await supabase
           .from("daily_routine_entries")
-          .select(baseCols)
+          .select(`${baseCols},days_of_week`)
           .in("routine_id", rIds);
-        rawEntries = fbRes.data;
-        hasErr = Boolean(fbRes.error);
+        if (!fbDays.error) {
+          rawEntries = fbDays.data;
+          hasErr = false;
+        } else {
+          const fbRes = await supabase
+            .from("daily_routine_entries")
+            .select(baseCols)
+            .in("routine_id", rIds);
+          rawEntries = fbRes.data;
+          hasErr = Boolean(fbRes.error);
+        }
       }
 
       if (hasErr || !Array.isArray(rawEntries) || rawEntries.length === 0) {
@@ -186,19 +195,82 @@ export default function TodayClassCard() {
         days_of_week?: number[] | null;
       };
 
-      const todayDow = new Date().getDay();
-      let entries = asRows<EntryRow>(rawEntries).filter((e) => e.subject_name.trim().length > 0 && entryMatchesDay(e.days_of_week, todayDow));
+      const allValidEntries = asRows<EntryRow>(rawEntries).filter((e) => e.subject_name.trim().length > 0);
+      const allRowIds = Array.from(new Set(allValidEntries.map((e) => e.row_id)));
 
-      // Filter relevant classes for teacher vs student
-      const myName = (profile?.full_name ?? "").trim().toLowerCase();
-      if (!isStudentOnly) {
-        const mine = entries.filter(
-          (e) =>
-            e.teacher_user_id === userId ||
-            (myName.length >= 3 && e.teacher_name.trim().toLowerCase().includes(myName))
-        );
-        if (mine.length > 0) entries = mine;
-        else if (!isStaff) entries = [];
+      const [allRowRes, studentRes, myCsRes] = await Promise.all([
+        allRowIds.length
+          ? supabase.from("daily_routine_rows").select("id,year_label,group_label,class_id,section_id").in("id", allRowIds)
+          : Promise.resolve({ data: [], error: null }),
+        isStudentOnly
+          ? supabase
+              .from("students")
+              .select("class_id,section_id")
+              .eq("org_id", orgId)
+              .eq("user_id", userId)
+              .is("archived_at", null)
+          : Promise.resolve({ data: [], error: null }),
+        !isStudentOnly
+          ? supabase
+              .from("class_subjects")
+              .select("id")
+              .eq("teacher_user_id", userId)
+              .is("archived_at", null)
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+
+      const rowMap = new Map(
+        asRows<{ id: string; year_label: string; group_label: string; class_id?: string | null; section_id?: string | null }>(allRowRes.data).map((r) => [r.id, r])
+      );
+
+      const todayDow = new Date().getDay();
+      let entries = allValidEntries.filter((e) => entryMatchesDay(e.days_of_week, todayDow));
+
+      if (isStudentOnly) {
+        // विद्यार्थीले केवल आफ्नै कक्षा (र सेक्सन) को आजको तालिका मात्र देख्ने
+        const stuRows = asRows<{ class_id: string | null; section_id: string | null }>(studentRes.data);
+        const myClassIds = new Set(stuRows.map((x) => x.class_id).filter((x): x is string => Boolean(x)));
+        const mySectionIds = new Set(stuRows.map((x) => x.section_id).filter((x): x is string => Boolean(x)));
+
+        let myClassNames = new Set<string>();
+        if (myClassIds.size > 0) {
+          const clsRes = await supabase
+            .from("classes")
+            .select("id,name,name_en")
+            .in("id", Array.from(myClassIds));
+          asRows<{ id: string; name: string; name_en: string | null }>(clsRes.data).forEach((c) => {
+            if (c.name) myClassNames.add(c.name.trim().toLowerCase());
+            if (c.name_en) myClassNames.add(c.name_en.trim().toLowerCase());
+          });
+        }
+
+        if (myClassIds.size === 0) {
+          entries = [];
+        } else {
+          entries = entries.filter((e) => {
+            const rw = rowMap.get(e.row_id);
+            if (!rw) return false;
+            if (rw.class_id) {
+              if (!myClassIds.has(rw.class_id)) return false;
+              if (rw.section_id && mySectionIds.size > 0 && !mySectionIds.has(rw.section_id)) return false;
+              return true;
+            }
+            // पुरानो class_id नभएको पङ्क्तिका लागि कक्षाको नामबाट मिलाउने
+            const yl = rw.year_label.trim().toLowerCase();
+            return Array.from(myClassNames).some((cn) => yl === cn || yl.startsWith(`${cn} `));
+          });
+        }
+      } else {
+        // शिक्षक (वा पढाउने एडमिन/विभागीय प्रमुख) ले आज आफ्नै तोकिएको पिरियड मात्र देख्ने
+        const myName = (profile?.full_name ?? "").trim().toLowerCase();
+        const myCsIds = new Set(asRows<{ id: string }>(myCsRes.data).map((c) => c.id));
+        const isMyEntry = (e: EntryRow) =>
+          e.teacher_user_id === userId ||
+          (Boolean(e.class_subject_id) && myCsIds.has(e.class_subject_id as string)) ||
+          (myName.length >= 3 && e.teacher_name.trim().toLowerCase().includes(myName));
+
+        // सबै शिक्षक, विभागीय प्रमुख र एडमिनलाई होममा आज आफ्नै तोकिएको कक्षा मात्र देखाउने
+        entries = entries.filter(isMyEntry);
       }
 
       if (entries.length === 0) {
@@ -210,11 +282,9 @@ export default function TodayClassCard() {
       }
 
       const slotIds = Array.from(new Set(entries.map((e) => e.slot_id)));
-      const rowIds = Array.from(new Set(entries.map((e) => e.row_id)));
 
-      const [sRes, rowRes, diaryRes] = await Promise.all([
+      const [sRes, diaryRes] = await Promise.all([
         supabase.from("daily_routine_slots").select("id,time_range,slot_order,is_break").in("id", slotIds),
-        supabase.from("daily_routine_rows").select("id,year_label,group_label").in("id", rowIds),
         !isStudentOnly
           ? supabase
               .from("diary_entries")
@@ -226,9 +296,6 @@ export default function TodayClassCard() {
 
       const sMap = new Map(
         asRows<{ id: string; time_range: string; slot_order: number; is_break?: boolean }>(sRes.data).map((s) => [s.id, s])
-      );
-      const rowMap = new Map(
-        asRows<{ id: string; year_label: string; group_label: string }>(rowRes.data).map((r) => [r.id, r])
       );
       const doneCs = new Set(
         asRows<{ class_subject_id: string }>(diaryRes.data).map((d) => d.class_subject_id)
@@ -268,7 +335,7 @@ export default function TodayClassCard() {
     return () => {
       alive = false;
     };
-  }, [orgId, userId, profile?.full_name, isStaff, isStudentOnly]);
+  }, [orgId, userId, profile?.full_name, isStudentOnly]);
 
   const nowMin = useMemo(() => {
     const d = new Date();
@@ -356,10 +423,10 @@ export default function TodayClassCard() {
           <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 px-4 py-6 text-center dark:border-slate-700">
             <CalendarRange className="mb-2 h-7 w-7 text-slate-400" aria-hidden="true" />
             <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-              {tx("आजको सक्रिय रुटिनमा कुनै कक्षा भेटिएन।", "No classes found in the active daily routine.")}
+              {tx("आज तपाईंको कुनै कक्षा तोकिएको छैन।", "No classes scheduled for you today.")}
             </p>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              {tx("पठनपाठन → दैनिक कक्षा तालिका बाट रुटिन थप्दा यहाँ स्वतः देखिन्छ।", "Add periods in Teaching → Daily class routine to see them here automatically.")}
+              {tx("पूरै हप्ताको तालिका हेर्न माथिको 'पूरा रुटिन' बटनमा क्लिक गर्नुहोस्।", "Click 'Full routine' above to view the full weekly timetable.")}
             </p>
           </div>
         ) : (
@@ -493,7 +560,7 @@ export default function TodayClassCard() {
                           href={item.onlineLink}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex min-h-[34px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-emerald-700"
+                          className="inline-flex min-h-[34px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700"
                         >
                           <Video className="h-3.5 w-3.5" aria-hidden="true" />
                           {tx("अनलाइन जोइन", "Join Online")}
