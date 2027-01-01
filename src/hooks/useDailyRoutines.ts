@@ -626,6 +626,7 @@ export function useDailyRoutines() {
         routineId: e.routine_id,
         rowId: e.row_id,
         slotId: e.slot_id,
+        daysOfWeek: e.days_of_week ?? null,
         teacherUserId: e.teacher_user_id,
         teacherName: e.teacher_name,
         roomNo: e.room_no,

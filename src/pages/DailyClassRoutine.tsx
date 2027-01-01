@@ -77,7 +77,15 @@ export default function DailyClassRoutine() {
   const [mode, setMode] = useState<"view" | "build" | "teachers">("view");
   const [yearFilter, setYearFilter] = useState("");
   const [dayFilter, setDayFilter] = useState<number | null>(null);
+  const [printLayout, setPrintLayout] = useState<"auto" | "compact" | "daywise">("auto");
   const [teacherFilter, setTeacherFilter] = useState("");
+
+  const hasDaywiseEntries = useMemo(
+    () => rt.entries.some((e) => e.days_of_week && e.days_of_week.length > 0),
+    [rt.entries],
+  );
+  const effectivePrintLayout: "compact" | "daywise" =
+    printLayout === "auto" ? (hasDaywiseEntries ? "daywise" : "compact") : printLayout;
 
   // Create / Edit Routine Header Modal
   const [routineModalOpen, setRoutineModalOpen] = useState(false);
@@ -326,6 +334,56 @@ export default function DailyClassRoutine() {
 
   const exportTable = (): ExportTable => {
     const visibleRows = yearFilter ? rt.rows.filter((r) => r.year_label === yearFilter) : rt.rows;
+    if (effectivePrintLayout === "daywise") {
+      const usedDays = new Set<number>();
+      let hasSpecific = false;
+      rt.entries.forEach((e) => {
+        if (e.days_of_week && e.days_of_week.length > 0) {
+          hasSpecific = true;
+          e.days_of_week.forEach((d) => usedDays.add(d));
+        }
+      });
+      const wDays =
+        dayFilter !== null
+          ? [dayFilter]
+          : hasSpecific
+          ? [...(usedDays.has(0) ? [0, 1, 2, 3, 4, 5] : [1, 2, 3, 4, 5]), ...(usedDays.has(6) ? [6] : [])]
+          : [0, 1, 2, 3, 4, 5];
+      const dayRows: string[][] = [];
+      for (const row of visibleRows) {
+        const rEntries = rt.entries.filter((x) => x.row_id === row.id);
+        for (const d of wDays) {
+          const wd = ROUTINE_WEEKDAYS[d];
+          dayRows.push([
+            `${row.year_label}${row.group_label ? ` (${row.group_label})` : ""}`,
+            wd ? (lang === "ne" ? wd.ne : wd.en) : String(d),
+            ...rt.slots.map((s) => {
+              if (s.is_break) return s.label || "Break";
+              const m = rEntries.find((x) => x.slot_id === s.id && entryMatchesDay(x.days_of_week, d));
+              if (!m) return "—";
+              return [m.teacher_name, `${m.subject_name}${m.code_no ? ` (${m.code_no})` : ""}`].filter(Boolean).join(" — ");
+            }),
+            row.effective_from || activeRoutine?.effective_from || "—",
+          ]);
+        }
+      }
+      return {
+        title: activeRoutine ? `${activeRoutine.title} ${activeRoutine.academic_year_label}` : "Daily Class Routine",
+        campus: campusName,
+        meta: [
+          [tx("कार्यक्रम", "Program"), activeRoutine?.program_name ?? "—"],
+          [tx("मौसम / सिफ्ट", "Season / Shift"), activeRoutine ? `${seasonLabel(activeRoutine.season)} · ${shiftLabel(activeRoutine.shift)}` : "—"],
+          [tx("लागू मिति", "Effective from"), activeRoutine?.effective_from ?? "—"],
+        ],
+        headers: [
+          tx("सेमेस्टर / कक्षा", "Semester (Batch)"),
+          tx("बार", "Day"),
+          ...rt.slots.map((s) => `${s.time_range}${s.is_break ? " (Break)" : ""}`),
+          tx("कैफियत", "Remarks"),
+        ],
+        rows: dayRows,
+      };
+    }
     return {
       title: activeRoutine ? `${activeRoutine.title} ${activeRoutine.academic_year_label}` : "Daily Class Routine",
       campus: campusName,
@@ -448,11 +506,27 @@ export default function DailyClassRoutine() {
               onChange={(e) => setDayFilter(e.target.value === "" ? null : Number(e.target.value))}
               aria-label={tx("बार छान्नुहोस्", "Filter by weekday")}
             >
-              <option value="">{tx("सबै बार (संयुक्त)", "All days (Compact)")}</option>
+              <option value="">{tx("सबै बार", "All days")}</option>
               {ROUTINE_WEEKDAYS.map((wd) => (
                 <option key={wd.id} value={wd.id}>{lang === "ne" ? wd.ne : wd.en}</option>
               ))}
             </select>
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-800">
+              <button
+                type="button"
+                onClick={() => setPrintLayout("compact")}
+                className={`rounded-md px-2 py-1 font-medium ${effectivePrintLayout === "compact" ? "bg-white text-indigo-700 shadow-sm dark:bg-slate-900 dark:text-indigo-300" : "text-slate-600 dark:text-slate-300"}`}
+              >
+                {tx("फिक्स (BBS)", "Compact")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPrintLayout("daywise")}
+                className={`rounded-md px-2 py-1 font-medium ${effectivePrintLayout === "daywise" ? "bg-white text-indigo-700 shadow-sm dark:bg-slate-900 dark:text-indigo-300" : "text-slate-600 dark:text-slate-300"}`}
+              >
+                {tx("बारअनुसार (MBS)", "Day-by-Day")}
+              </button>
+            </div>
           </>
         )}
 
@@ -521,6 +595,7 @@ export default function DailyClassRoutine() {
             entries={rt.entries}
             yearFilter={yearFilter}
             dayFilter={dayFilter}
+            layoutMode={effectivePrintLayout}
             editable={false}
           />
         ) : (

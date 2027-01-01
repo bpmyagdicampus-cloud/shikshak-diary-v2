@@ -12,6 +12,7 @@ interface Props {
   entries: RoutineEntry[];
   yearFilter: string;
   dayFilter?: number | null;
+  layoutMode?: "compact" | "daywise";
   editable?: boolean;
   onEditCell?: (row: RoutineRow, slot: RoutineSlot) => void;
 }
@@ -24,6 +25,7 @@ export default function RoutinePrintMatrix({
   entries,
   yearFilter,
   dayFilter = null,
+  layoutMode = "compact",
   editable = false,
   onEditCell,
 }: Props) {
@@ -85,6 +87,36 @@ export default function RoutinePrintMatrix({
       ? tx(`बार: ${ROUTINE_WEEKDAYS[dayFilter].ne}`, `Day: ${ROUTINE_WEEKDAYS[dayFilter].en}`)
       : "";
 
+  const workingDays = useMemo(() => {
+    if (dayFilter !== null) return [dayFilter];
+    const usedDays = new Set<number>();
+    let hasSpecific = false;
+    for (const e of entries) {
+      if (e.days_of_week && e.days_of_week.length > 0) {
+        hasSpecific = true;
+        e.days_of_week.forEach((d) => usedDays.add(d));
+      }
+    }
+    if (hasSpecific) {
+      const base = usedDays.has(0) ? [0, 1, 2, 3, 4, 5] : [1, 2, 3, 4, 5];
+      if (usedDays.has(6)) base.push(6);
+      return base;
+    }
+    return [0, 1, 2, 3, 4, 5];
+  }, [entries, dayFilter]);
+
+  const fullDayLabel = (d: number) => {
+    if (d === 0) return tx("आइतबार", "Sunday");
+    if (d === 1) return tx("सोमबार", "Monday");
+    if (d === 2) return tx("मंगलबार", "Tuesday");
+    if (d === 3) return tx("बुधबार", "Wednesday");
+    if (d === 4) return tx("बिहीबार", "Thursday");
+    if (d === 5) return tx("शुक्रबार", "Friday");
+    return tx("शनिबार", "Saturday");
+  };
+
+  const totalDaywiseRows = visibleRows.length * workingDays.length;
+
   return (
     <div className="print-sheet report-sheet routine-print-sheet rounded-xl border border-slate-300 border-t-4 border-t-indigo-600 bg-white p-4 text-slate-900 shadow-sm dark:border-slate-700 dark:bg-white dark:text-slate-900 sm:p-6 print:rounded-none print:border-0 print:p-0 print:shadow-none">
       {/* Official Letterhead (exact Monthly Report format with logo) */}
@@ -105,6 +137,158 @@ export default function RoutinePrintMatrix({
 
       {/* Main Routine Matrix Table */}
       <div className="overflow-x-auto">
+        {layoutMode === "daywise" ? (
+          <table className="w-full border-collapse border border-slate-900 text-center text-[12px] leading-snug">
+            <thead>
+              <tr className="bg-slate-100 font-bold text-slate-900">
+                <th rowSpan={2} className="border border-slate-900 px-2 py-2 align-middle">
+                  {tx("सेमेस्टर / कक्षा", "Semester (Batch)")}
+                </th>
+                <th rowSpan={2} className="border border-slate-900 px-2 py-2 align-middle">
+                  {tx("बार", "Days")}
+                </th>
+                {slots.map((s) =>
+                  s.is_break ? (
+                    <th key={s.id} rowSpan={2} className="border border-slate-900 px-1.5 py-2 align-middle">
+                      <div className="text-[11px] font-bold">{s.time_range}</div>
+                      <div className="text-[10px] font-normal">{s.label || tx("ब्रेक", "Break")}</div>
+                    </th>
+                  ) : (
+                    <th key={s.id} colSpan={2} className="border border-slate-900 px-2 py-1.5 whitespace-nowrap">
+                      <div className="text-[11px] font-bold">{tx("समय:", "Time:")} {s.time_range}</div>
+                    </th>
+                  ),
+                )}
+                <th rowSpan={2} className="border border-slate-900 px-2 py-2 align-middle">
+                  {tx("कैफियत", "Remarks")}
+                </th>
+              </tr>
+              <tr className="bg-slate-50 font-semibold text-slate-900">
+                {slots.map((s) =>
+                  s.is_break ? null : (
+                    <Fragment key={`${s.id}-sub`}>
+                      <th className="border border-slate-900 px-1.5 py-1 text-[11px]">{tx("शिक्षक", "Teacher")}</th>
+                      <th className="border border-slate-900 px-1.5 py-1 text-[11px]">{tx("विषय", "Subject")}</th>
+                    </Fragment>
+                  ),
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {visibleRows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={3 + slots.reduce((acc, s) => acc + (s.is_break ? 1 : 2), 0)}
+                    className="border border-slate-900 px-4 py-8 text-slate-500"
+                  >
+                    {tx("कुनै कक्षा वा समूह थपिएको छैन। सम्पादन ट्याबबाट कक्षा/समूह थप्नुहोस्।", "No classes or groups added yet. Add rows in the Builder tab.")}
+                  </td>
+                </tr>
+              ) : (
+                visibleRows.map((row, rowIdx) => {
+                  const rowEntries = entries.filter((e) => e.row_id === row.id);
+                  const roomLabel = row.default_room || rowEntries.find((e) => e.room_no.trim())?.room_no || "";
+                  const effectiveText = row.effective_from || routine.effective_from;
+
+                  return (
+                    <Fragment key={row.id}>
+                      {workingDays.map((dayId, dayIdx) => (
+                        <tr key={`${row.id}-d${dayId}`}>
+                          {dayIdx === 0 && (
+                            <td
+                              rowSpan={workingDays.length}
+                              className="border border-slate-900 px-2 py-2 font-bold align-middle"
+                            >
+                              <div>{row.year_label}</div>
+                              {row.group_label && <div className="text-[11px] font-semibold">({row.group_label})</div>}
+                              {roomLabel && (
+                                <div className="mt-0.5 text-[11px] font-semibold">
+                                  ({tx("कोठा नं.", "Room No.")} {roomLabel})
+                                </div>
+                              )}
+                            </td>
+                          )}
+
+                          <td className="border border-slate-900 bg-slate-50/70 px-2 py-1.5 text-left font-semibold whitespace-nowrap">
+                            {fullDayLabel(dayId)}
+                          </td>
+
+                          {slots.map((slot) => {
+                            if (slot.is_break) {
+                              if (rowIdx === 0 && dayIdx === 0) {
+                                return (
+                                  <td
+                                    key={slot.id}
+                                    rowSpan={totalDaywiseRows}
+                                    className="border border-slate-900 bg-slate-100/80 px-1 py-2 font-bold align-middle tracking-widest text-slate-800"
+                                  >
+                                    <div className="mx-auto [writing-mode:vertical-rl] rotate-180 text-sm font-bold">
+                                      {slot.label || tx("ब्रेक", "Break")}
+                                    </div>
+                                  </td>
+                                );
+                              }
+                              return null;
+                            }
+
+                            const matched = rowEntries.find(
+                              (e) => e.slot_id === slot.id && entryMatchesDay(e.days_of_week, dayId),
+                            );
+                            return (
+                              <Fragment key={`${slot.id}-c`}>
+                                <td
+                                  onClick={editable && onEditCell ? () => onEditCell(row, slot) : undefined}
+                                  className={`border border-slate-900 px-1.5 py-1.5 font-semibold whitespace-nowrap ${
+                                    editable && onEditCell ? "cursor-pointer hover:bg-indigo-50" : ""
+                                  }`}
+                                >
+                                  {matched?.teacher_name || ""}
+                                </td>
+                                <td
+                                  onClick={editable && onEditCell ? () => onEditCell(row, slot) : undefined}
+                                  className={`border border-slate-900 px-2 py-1.5 ${
+                                    editable && onEditCell ? "cursor-pointer hover:bg-indigo-50" : ""
+                                  }`}
+                                >
+                                  {matched ? (
+                                    <div>
+                                      <div className="font-semibold">{matched.subject_name}</div>
+                                      {matched.code_no && (
+                                        <div className="text-[11px] font-medium text-slate-700">({matched.code_no})</div>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    ""
+                                  )}
+                                </td>
+                              </Fragment>
+                            );
+                          })}
+
+                          {dayIdx === 0 && (
+                            <td
+                              rowSpan={workingDays.length}
+                              className="border border-slate-900 px-2 py-2 text-[11px] font-medium align-middle"
+                            >
+                              {effectiveText ? (
+                                <div>
+                                  <div>{tx("लागू मिति", "Effective from")}</div>
+                                  <div className="font-semibold">{effectiveText}</div>
+                                </div>
+                              ) : (
+                                "—"
+                              )}
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </Fragment>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        ) : (
         <table className="w-full border-collapse border border-slate-900 text-center text-[12px] leading-snug">
           <thead>
             <tr className="bg-slate-100 font-bold text-slate-900">
@@ -254,6 +438,7 @@ export default function RoutinePrintMatrix({
             )}
           </tbody>
         </table>
+        )}
       </div>
 
       {/* Footer Note */}

@@ -1,3 +1,4 @@
+import { daysOverlap } from "./routineDays";
 export interface TimeSpan {
   startMin: number;
   endMin: number;
@@ -109,6 +110,7 @@ export interface OrgClashCandidate {
   routineId: string;
   rowId: string;
   slotId: string;
+  daysOfWeek?: number[] | null;
   teacherUserId: string | null;
   teacherName: string;
   roomNo: string;
@@ -123,9 +125,11 @@ export interface OrgClashCandidate {
 
 export function detectOrgClashes(
   target: {
+    entryId?: string | null;
     routineId: string;
     rowId: string;
     slotId: string;
+    daysOfWeek?: number[] | null;
     span: TimeSpan | null;
     teacherUserId: string | null;
     teacherName: string;
@@ -139,8 +143,12 @@ export function detectOrgClashes(
   const clashes: OrgClashItem[] = [];
 
   for (const other of allEntries) {
-    // Skip editing the exact same cell
-    if (other.rowId === target.rowId && other.slotId === target.slotId) continue;
+    // Skip the exact same entry being edited
+    if (target.entryId && other.entryId && target.entryId === other.entryId) continue;
+    // Skip editing the same fixed cell when no entryId is given
+    if (!target.entryId && other.rowId === target.rowId && other.slotId === target.slotId && (!target.daysOfWeek || target.daysOfWeek.length === 0)) continue;
+    // Day-aware check: different weekdays (e.g. Mon-Tue vs Wed-Fri) never clash
+    if (!daysOverlap(target.daysOfWeek, other.daysOfWeek)) continue;
     if (!spansOverlap(target.span, other.span)) continue;
 
     // 1. Teacher clash (by teacher_user_id first, fallback to exact non-empty name)

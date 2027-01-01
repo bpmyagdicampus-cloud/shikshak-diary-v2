@@ -110,12 +110,13 @@ export default function RoutineSmartBuilder({
   const [rowDefaultRoom, setRowDefaultRoom] = useState("");
   const [rowEffectiveIso, setRowEffectiveIso] = useState(routine.effective_from_date ?? "");
 
-  // Cell editor modal
+  // Cell editor modal (Static = Fixed period all days, Flexible = Day + Period rows)
   const [editing, setEditing] = useState<{ row: RoutineRow; slot: RoutineSlot } | null>(null);
   const [cellCsId, setCellCsId] = useState("");
   const [cellEntryId, setCellEntryId] = useState<string | null>(null);
-  const [cellFixed, setCellFixed] = useState(true);
-  const [cellDays, setCellDays] = useState<number[]>([]);
+  const [cellMode, setCellMode] = useState<"static" | "flexible">("static");
+  const [flexRows, setFlexRows] = useState<{ id?: string; slotId: string; days: number[] }[]>([]);
+  const [initialFlexEntries, setInitialFlexEntries] = useState<{ id: string; slotId: string }[]>([]);
   const [cellSubject, setCellSubject] = useState("");
   const [cellCode, setCellCode] = useState("");
   const [cellRoom, setCellRoom] = useState("");
@@ -124,6 +125,8 @@ export default function RoutineSmartBuilder({
   const [forceOverride, setForceOverride] = useState(false);
   const [overrideReason, setOverrideReason] = useState("");
   const [savingCell, setSavingCell] = useState(false);
+
+  const nonBreakSlots = useMemo(() => slots.filter((sl) => !sl.is_break), [slots]);
 
   // Strictly filter Classes by routine's program_id first, then department_id
   const eligibleClasses = useMemo(() => {
@@ -157,11 +160,33 @@ export default function RoutineSmartBuilder({
     return m;
   }, [entries]);
 
-  const loadEntryIntoForm = (row: RoutineRow, ex?: RoutineEntry) => {
+  const loadEntryIntoForm = (row: RoutineRow, slot: RoutineSlot, ex?: RoutineEntry) => {
     setCellEntryId(ex?.id ?? null);
     const norm = normalizeDays(ex?.days_of_week);
-    setCellFixed(!norm);
-    setCellDays(norm ?? []);
+    if (norm && ex) {
+      // Flexible mode: load this entry + any other flexible entries of the same subject in this row
+      const siblingFlex = entries.filter(
+        (e) =>
+          e.row_id === row.id &&
+          normalizeDays(e.days_of_week) !== null &&
+          ((ex.class_subject_id && e.class_subject_id === ex.class_subject_id) ||
+            (!ex.class_subject_id && e.subject_name.trim().toLowerCase() === ex.subject_name.trim().toLowerCase())),
+      );
+      const list = siblingFlex.length > 0 ? siblingFlex : [ex];
+      setCellMode("flexible");
+      setFlexRows(
+        list.map((item) => ({
+          id: item.id,
+          slotId: item.slot_id,
+          days: normalizeDays(item.days_of_week) ?? [],
+        })),
+      );
+      setInitialFlexEntries(list.map((item) => ({ id: item.id, slotId: item.slot_id })));
+    } else {
+      setCellMode("static");
+      setFlexRows([{ id: ex?.id, slotId: slot.id, days: [1, 2, 3] }]);
+      setInitialFlexEntries(ex ? [{ id: ex.id, slotId: slot.id }] : []);
+    }
     setCellCsId(ex?.class_subject_id ?? "");
     setCellSubject(ex?.subject_name ?? "");
     setCellCode(ex?.code_no ?? "");
@@ -176,7 +201,7 @@ export default function RoutineSmartBuilder({
     if (slot.is_break) return;
     const list = entriesByCell.get(`${row.id}|${slot.id}`) ?? [];
     setEditing({ row, slot });
-    loadEntryIntoForm(row, list[0]);
+    loadEntryIntoForm(row, slot, list[0]);
   };
 
   const editingCellEntries = useMemo(() => {
@@ -184,16 +209,66 @@ export default function RoutineSmartBuilder({
     return entriesByCell.get(`${editing.row.id}|${editing.slot.id}`) ?? [];
   }, [editing, entriesByCell]);
 
+  const toggleFlexDay = (rowIdx: number, dayId: number) => {
+    setFlexRows((prev) =>
+      prev.map((fr, idx) =>
+        idx !== rowIdx
+          ? fr
+          : {
+              ...fr,
+              days: fr.days.includes(dayId)
+                ? fr.days.filter((d) => d !== dayId)
+                : [...fr.days, dayId].sort((a, b) => a - b),
+            },
+      ),
+    );
+  };
+
+  const updateFlexSlot = (rowIdx: number, newSlotId: string) => {
+    setFlexRows((prev) => prev.map((fr, idx) => (idx === rowIdx ? { ...fr, slotId: newSlotId } : fr)));
+  };
+
+  const addFlexRow = () => {
+    if (!editing) return;
+    const usedDays = new Set(flexRows.flatMap((fr) => fr.days));
+    const nextDay = [1, 2, 3, 4, 5, 0].find((d) => !usedDays.has(d));
+    const otherSlot = nonBreakSlots.find((sl) => sl.id !== (flexRows[flexRows.length - 1]?.slotId ?? editing.slot.id)) ?? editing.slot;
+    setFlexRows((prev) => [...prev, { slotId: otherSlot.id, days: nextDay !== undefined ? [nextDay] : [] }]);
+  };
+
+  const removeFlexRow = (rowIdx: number) => {
+    setFlexRows((prev) => (prev.length > 1 ? prev.filter((_, idx) => idx !== rowIdx) : prev));
+  };
+
+  const totalFlexPeriodsPerWeek = useMemo(() => {
+    const uniq = new Set<string>();
+    flexRows.forEach((fr) => fr.days.forEach((d) => uniq.add(`${fr.slotId}|${d}`)));
+    return uniq.size;
+  }, [flexRows]);
+
   const cellDayConflict = useMemo(() => {
     if (!editing) return false;
-    const draftDays = cellFixed ? null : normalizeDays(cellDays);
-    if (!cellFixed && !draftDays) return false;
-    return editingCellEntries.some((other) => other.id !== cellEntryId && daysOverlap(other.days_of_week, draftDays));
-  }, [editing, editingCellEntries, cellEntryId, cellFixed, cellDays]);
-
-  const toggleDay = (dayId: number) => {
-    setCellDays((prev) => (prev.includes(dayId) ? prev.filter((d) => d !== dayId) : [...prev, dayId].sort((a, b) => a - b)));
-  };
+    if (cellMode === "static") {
+      return editingCellEntries.some((other) => other.id !== cellEntryId && daysOverlap(other.days_of_week, null));
+    }
+    const editingIds = new Set(flexRows.map((fr) => fr.id).filter(Boolean) as string[]);
+    // Check internal duplicate (slotId + day) within flexRows
+    const seen = new Set<string>();
+    for (const fr of flexRows) {
+      for (const d of fr.days) {
+        const key = `${fr.slotId}|${d}`;
+        if (seen.has(key)) return true;
+        seen.add(key);
+      }
+      const norm = normalizeDays(fr.days);
+      if (!norm) continue;
+      const othersInTargetCell = entriesByCell.get(`${editing.row.id}|${fr.slotId}`) ?? [];
+      if (othersInTargetCell.some((other) => !editingIds.has(other.id) && daysOverlap(other.days_of_week, norm))) {
+        return true;
+      }
+    }
+    return false;
+  }, [editing, editingCellEntries, entriesByCell, cellEntryId, cellMode, flexRows]);
 
   // STRICT subject filtering: ONLY subjects belonging to this exact class/year (program + year/sem)!
   const editorSubjects = useMemo(() => {
@@ -228,20 +303,58 @@ export default function RoutineSmartBuilder({
 
   const liveClashes = useMemo(() => {
     if (!editing) return [];
-    const span = parseSlotSpan(editing.slot.start_time, editing.slot.end_time, editing.slot.time_range);
-    return detectOrgClashes(
-      {
-        routineId: routine.id,
-        rowId: editing.row.id,
-        slotId: editing.slot.id,
-        span,
-        teacherUserId: cellTeacherId || null,
-        teacherName: cellTeacherName,
-        roomNo: cellRoom,
-      },
-      orgClashCandidates,
-    );
-  }, [editing, routine.id, cellTeacherId, cellTeacherName, cellRoom, orgClashCandidates]);
+    if (cellMode === "static") {
+      const span = parseSlotSpan(editing.slot.start_time, editing.slot.end_time, editing.slot.time_range);
+      return detectOrgClashes(
+        {
+          entryId: cellEntryId,
+          routineId: routine.id,
+          rowId: editing.row.id,
+          slotId: editing.slot.id,
+          daysOfWeek: null,
+          span,
+          teacherUserId: cellTeacherId || null,
+          teacherName: cellTeacherName,
+          roomNo: cellRoom,
+        },
+        orgClashCandidates,
+      );
+    }
+    const editingIds = new Set(flexRows.map((fr) => fr.id).filter(Boolean) as string[]);
+    const filteredCandidates = orgClashCandidates.filter((c) => !c.entryId || !editingIds.has(c.entryId));
+    const slotById = new Map(slots.map((sl) => [sl.id, sl]));
+    const combined: ReturnType<typeof detectOrgClashes> = [];
+    const dedup = new Set<string>();
+    for (const fr of flexRows) {
+      const norm = normalizeDays(fr.days);
+      if (!norm) continue;
+      const targetSlot = slotById.get(fr.slotId);
+      if (!targetSlot) continue;
+      const span = parseSlotSpan(targetSlot.start_time, targetSlot.end_time, targetSlot.time_range);
+      const found = detectOrgClashes(
+        {
+          entryId: fr.id ?? null,
+          routineId: routine.id,
+          rowId: editing.row.id,
+          slotId: fr.slotId,
+          daysOfWeek: norm,
+          span,
+          teacherUserId: cellTeacherId || null,
+          teacherName: cellTeacherName,
+          roomNo: cellRoom,
+        },
+        filteredCandidates,
+      );
+      for (const item of found) {
+        const key = `${item.kind}|${item.routineTitle}|${item.yearLabel}|${item.subjectName}|${item.timeRange}`;
+        if (!dedup.has(key)) {
+          dedup.add(key);
+          combined.push(item);
+        }
+      }
+    }
+    return combined;
+  }, [editing, cellMode, cellEntryId, flexRows, slots, routine.id, cellTeacherId, cellTeacherName, cellRoom, orgClashCandidates]);
 
   const hasClash = liveClashes.length > 0;
   const canSubmitCell = !hasClash || forceOverride;
@@ -253,12 +366,57 @@ export default function RoutineSmartBuilder({
       toast.error(tx("समय जुधेको छ! जबरजस्ती सेभ गर्न तलको Force Save विकल्पमा चेक गर्नुहोस्।", "Schedule clash detected! Check Force Save below to override."));
       return;
     }
-    if (!cellFixed && cellDays.length === 0) {
-      toast.error(tx("कम्तीमा एउटा बार छान्नुहोस् वा 'सबै बार फिक्स' मा टिक लगाउनुहोस्।", "Select at least one weekday or check 'Fixed (All Days)'."));
+    if (cellMode === "flexible") {
+      if (flexRows.length === 0 || flexRows.some((fr) => fr.days.length === 0 || !fr.slotId)) {
+        toast.error(tx("हरेक पङ्क्तिमा पिरियड समय र कम्तीमा एउटा बार छान्नुहोस्।", "Select a period time and at least one weekday in each row."));
+        return;
+      }
+      if (cellDayConflict) {
+        toast.error(tx("छानिएको बार र समयमा अर्को विषय जुधेको छ। फरक बार वा समय छान्नुहोस्।", "Selected day and period overlaps with another subject. Pick non-overlapping days or periods."));
+        return;
+      }
+      setSavingCell(true);
+      // Remove any flexible entries of this subject that were deleted from the list
+      const keptIds = new Set(flexRows.map((fr) => fr.id).filter(Boolean) as string[]);
+      for (const old of initialFlexEntries) {
+        if (!keptIds.has(old.id)) {
+          await onClearEntry(editing.row.id, old.slotId, old.id);
+        }
+      }
+      for (const fr of flexRows) {
+        const err = await onSaveEntry({
+          id: fr.id,
+          rowId: editing.row.id,
+          slotId: fr.slotId,
+          daysOfWeek: normalizeDays(fr.days),
+          classSubjectId: cellCsId || null,
+          teacherUserId: cellTeacherId || null,
+          subjectName: cellSubject,
+          codeNo: cellCode,
+          roomNo: cellRoom,
+          teacherName: cellTeacherName,
+          isForceOverride: hasClash && forceOverride,
+          overrideReason: hasClash && forceOverride ? overrideReason : "",
+        });
+        if (err) {
+          setSavingCell(false);
+          toast.error(err);
+          return;
+        }
+      }
+      setSavingCell(false);
+      toast.success(
+        hasClash && forceOverride
+          ? tx("चेतावनी सहित जबरजस्ती सुरक्षित गरियो।", "Saved with force-override.")
+          : tx("बार र समय अनुसार तालिका सुरक्षित भयो।", "Flexible schedule saved."),
+      );
+      setEditing(null);
       return;
     }
+
+    // Static mode
     if (cellDayConflict) {
-      toast.error(tx("यो पिरियडमा छानिएको बार अर्को विषयसँग जुधेको छ। फरक बार छान्नुहोस्।", "Selected day overlaps with another subject in this period. Pick non-overlapping days."));
+      toast.error(tx("यो पिरियडमा पहिले नै अर्को विषय छ। फरक बार राख्न Flexible मोड छान्नुहोस्।", "Another subject already exists in this period. Switch to Flexible mode for day-wise scheduling."));
       return;
     }
     setSavingCell(true);
@@ -266,7 +424,7 @@ export default function RoutineSmartBuilder({
       id: cellEntryId ?? undefined,
       rowId: editing.row.id,
       slotId: editing.slot.id,
-      daysOfWeek: cellFixed ? null : normalizeDays(cellDays),
+      daysOfWeek: null,
       classSubjectId: cellCsId || null,
       teacherUserId: cellTeacherId || null,
       subjectName: cellSubject,
@@ -618,6 +776,31 @@ export default function RoutineSmartBuilder({
                   );
                 })}
               </div>
+              {/* साप्ताहिक विषय पिरियड गणना (Weekly Load Strip) */}
+              {(() => {
+                const rowEntries = entries.filter((e) => e.row_id === row.id && e.subject_name.trim());
+                if (rowEntries.length === 0) return null;
+                const counts = new Map<string, { label: string; count: number }>();
+                for (const re of rowEntries) {
+                  const key = re.code_no ? `${re.subject_name} (${re.code_no})` : re.subject_name;
+                  const add = re.days_of_week && re.days_of_week.length > 0 ? re.days_of_week.length : 6;
+                  const prev = counts.get(key);
+                  counts.set(key, { label: key, count: (prev?.count ?? 0) + add });
+                }
+                return (
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2 text-[11px] dark:border-slate-800">
+                    <span className="font-semibold text-slate-500">{tx("साप्ताहिक भार:", "Weekly load:")}</span>
+                    {Array.from(counts.values()).map((item) => (
+                      <span
+                        key={item.label}
+                        className="rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                      >
+                        {item.label}: <b className="text-indigo-700 dark:text-indigo-300">{item.count}</b>/{tx("हप्ता", "wk")}
+                      </span>
+                    ))}
+                  </div>
+                );
+              })()}
             </div>
           ))
         )}
@@ -663,13 +846,13 @@ export default function RoutineSmartBuilder({
               {editingCellEntries.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-2 dark:border-slate-700 dark:bg-slate-800/60">
                   {editingCellEntries.map((ce) => {
-                    const badge = formatDaysBadge(ce.days_of_week, lang) || tx("फिक्स", "Fixed");
+                    const badge = formatDaysBadge(ce.days_of_week, lang) || tx("फिक्स", "Static");
                     const active = cellEntryId === ce.id;
                     return (
                       <button
                         key={ce.id}
                         type="button"
-                        onClick={() => loadEntryIntoForm(editing.row, ce)}
+                        onClick={() => loadEntryIntoForm(editing.row, editing.slot, ce)}
                         className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                           active
                             ? "bg-indigo-600 text-white"
@@ -684,10 +867,11 @@ export default function RoutineSmartBuilder({
                     type="button"
                     onClick={() => {
                       setCellEntryId(null);
-                      setCellFixed(false);
+                      setCellMode("flexible");
                       const used = new Set(editingCellEntries.flatMap((x) => x.days_of_week ?? []));
-                      const remaining = [0, 1, 2, 3, 4, 5].filter((d) => !used.has(d));
-                      setCellDays(remaining.length > 0 ? remaining : []);
+                      const remaining = [1, 2, 3, 4, 5, 0].filter((d) => !used.has(d));
+                      setFlexRows([{ slotId: editing.slot.id, days: remaining.length > 0 ? [remaining[0]] : [] }]);
+                      setInitialFlexEntries([]);
                       setCellCsId("");
                       setCellSubject("");
                       setCellCode("");
@@ -703,49 +887,119 @@ export default function RoutineSmartBuilder({
                         : "border-slate-300 text-indigo-600 hover:border-indigo-400 hover:bg-indigo-50/60"
                     }`}
                   >
-                    + {tx("अर्को बारको विषय थप्नुहोस्", "Add another day")}
+                    + {tx("अर्को बारको विषय थप्नुहोस्", "Add another subject")}
                   </button>
                 </div>
               )}
 
-              {/* Fixed vs Day-wise Selector */}
-              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3 dark:border-slate-700 dark:bg-slate-800/40">
-                <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100">
-                  <input
-                    type="checkbox"
-                    checked={cellFixed}
-                    onChange={(e) => {
-                      setCellFixed(e.target.checked);
-                      if (!e.target.checked && cellDays.length === 0) setCellDays([0, 1, 2]);
+              {/* Static vs Flexible Mode Toggle */}
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-700 dark:bg-slate-800/40">
+                <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-slate-200/70 p-1 dark:bg-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setCellMode("static")}
+                    className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                      cellMode === "static"
+                        ? "bg-white text-indigo-700 shadow-sm dark:bg-slate-900 dark:text-indigo-300"
+                        : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
+                    }`}
+                  >
+                    {tx("Static (फिक्स पिरियड)", "Static (Fixed Period)")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCellMode("flexible");
+                      if (flexRows.length === 0) {
+                        setFlexRows([{ id: cellEntryId ?? undefined, slotId: editing.slot.id, days: [1, 2, 3] }]);
+                      }
                     }}
-                    className="h-4 w-4 rounded accent-indigo-600"
-                  />
-                  {tx("सबै बार फिक्स (Fixed — हरेक दिन यही विषय)", "Fixed — All Days (same subject every day)")}
-                </label>
-                {!cellFixed && (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {ROUTINE_WEEKDAYS.map((wd) => {
-                      const active = cellDays.includes(wd.id);
-                      return (
-                        <button
-                          key={wd.id}
-                          type="button"
-                          onClick={() => toggleDay(wd.id)}
-                          className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                            active
-                              ? "bg-indigo-600 text-white"
-                              : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-indigo-50 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700"
-                          }`}
-                        >
-                          {lang === "ne" ? wd.ne : wd.en}
-                        </button>
-                      );
-                    })}
+                    className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                      cellMode === "flexible"
+                        ? "bg-white text-indigo-700 shadow-sm dark:bg-slate-900 dark:text-indigo-300"
+                        : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
+                    }`}
+                  >
+                    {tx("Flexible (बार र समय अनुसार)", "Flexible (By Day & Time)")}
+                  </button>
+                </div>
+
+                {cellMode === "static" ? (
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                    {tx("सबै बार यही पिरियडमा एउटै विषय फिक्स बस्छ।", "Same subject stays fixed in this period for all days.")}
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-slate-700 dark:text-slate-200">
+                        {tx("बार र पिरियड/समय तालिका (यो विषयको लागि):", "Day & Period/Time schedule (for this subject):")}
+                      </span>
+                      <span className="rounded-full bg-indigo-100 px-2 py-0.5 font-bold text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200">
+                        {tx(`जम्मा: ${totalFlexPeriodsPerWeek} पिरियड/हप्ता`, `Total: ${totalFlexPeriodsPerWeek} / week`)}
+                      </span>
+                    </div>
+
+                    {flexRows.map((fr, rowIdx) => (
+                      <div key={rowIdx} className="space-y-2 rounded-lg border border-slate-200 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-900">
+                        <div className="flex items-center gap-2">
+                          <select
+                            className="field flex-1 py-1 text-xs"
+                            value={fr.slotId}
+                            onChange={(e) => updateFlexSlot(rowIdx, e.target.value)}
+                          >
+                            {nonBreakSlots.map((sl) => (
+                              <option key={sl.id} value={sl.id}>
+                                {sl.label ? `${sl.label} · ` : ""}{sl.time_range}
+                              </option>
+                            ))}
+                          </select>
+                          {flexRows.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => removeFlexRow(rowIdx)}
+                              className="rounded-md p-1 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                              title={tx("यो पङ्क्ति हटाउनुहोस्", "Remove row")}
+                            >
+                              <X className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {ROUTINE_WEEKDAYS.map((wd) => {
+                            const active = fr.days.includes(wd.id);
+                            return (
+                              <button
+                                key={wd.id}
+                                type="button"
+                                onClick={() => toggleFlexDay(rowIdx, wd.id)}
+                                className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition ${
+                                  active
+                                    ? "bg-indigo-600 text-white"
+                                    : "bg-slate-50 text-slate-700 ring-1 ring-slate-200 hover:bg-indigo-50 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700"
+                                }`}
+                              >
+                                {lang === "ne" ? wd.ne : wd.en}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+
+                    <button
+                      type="button"
+                      onClick={addFlexRow}
+                      className="inline-flex items-center gap-1 rounded-lg border border-dashed border-indigo-400 bg-indigo-50/50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100/70 dark:border-indigo-700 dark:bg-indigo-950/30 dark:text-indigo-300"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      {tx("अर्को बार / फरक समय थप्नुहोस्", "Add another day / period")}
+                    </button>
                   </div>
                 )}
+
                 {cellDayConflict && (
                   <p className="text-[11px] font-medium text-rose-600">
-                    {tx("चेतावनी: छानिएको बार यसै पिरियडको अर्को विषयसँग जुधेको छ।", "Warning: Selected day overlaps with another subject in this period.")}
+                    {tx("चेतावनी: छानिएको बार र पिरियडमा अर्को विषय जुधेको छ।", "Warning: Selected day and period overlaps with another subject.")}
                   </p>
                 )}
               </div>
