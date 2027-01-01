@@ -22,6 +22,12 @@ import { asRows } from "../../lib/crud";
 import { todayIso } from "../../lib/calendarDays";
 import { toNepaliDigits } from "../../lib/dates";
 import { entryMatchesDay } from "../../lib/routineDays";
+import {
+  entryMatchesTeacher,
+  fetchStudentClassScope,
+  fetchTeacherClassSubjectIds,
+  rowMatchesStudentScope,
+} from "../../lib/routineScope";
 
 interface ScheduledClassItem {
   id: string;
@@ -106,7 +112,7 @@ export default function TodayClassCard() {
   const userId = useAuthStore((s) => s.session?.user.id ?? null);
 
   const isStaff = can.campusAdmin || can.deptHead;
-  const isStudentOnly = can.student && !can.teacher && !isStaff;
+  const isStudentOnly = can.student && !can.teacher && !isStaff && !can.superAdmin;
   const canEditLink = can.teacher || isStaff || can.superAdmin;
 
   const [items, setItems] = useState<ScheduledClassItem[]>([]);
@@ -198,25 +204,16 @@ export default function TodayClassCard() {
       const allValidEntries = asRows<EntryRow>(rawEntries).filter((e) => e.subject_name.trim().length > 0);
       const allRowIds = Array.from(new Set(allValidEntries.map((e) => e.row_id)));
 
-      const [allRowRes, studentRes, myCsRes] = await Promise.all([
+      const [allRowRes, studentScope, myCsIds] = await Promise.all([
         allRowIds.length
           ? supabase.from("daily_routine_rows").select("id,year_label,group_label,class_id,section_id").in("id", allRowIds)
           : Promise.resolve({ data: [], error: null }),
         isStudentOnly
-          ? supabase
-              .from("students")
-              .select("class_id,section_id")
-              .eq("org_id", orgId)
-              .eq("user_id", userId)
-              .is("archived_at", null)
-          : Promise.resolve({ data: [], error: null }),
+          ? fetchStudentClassScope(orgId, userId)
+          : Promise.resolve(null),
         !isStudentOnly
-          ? supabase
-              .from("class_subjects")
-              .select("id")
-              .eq("teacher_user_id", userId)
-              .is("archived_at", null)
-          : Promise.resolve({ data: [], error: null }),
+          ? fetchTeacherClassSubjectIds(orgId, userId)
+          : Promise.resolve(new Set<string>()),
       ]);
 
       const rowMap = new Map(
@@ -228,49 +225,12 @@ export default function TodayClassCard() {
 
       if (isStudentOnly) {
         // विद्यार्थीले केवल आफ्नै कक्षा (र सेक्सन) को आजको तालिका मात्र देख्ने
-        const stuRows = asRows<{ class_id: string | null; section_id: string | null }>(studentRes.data);
-        const myClassIds = new Set(stuRows.map((x) => x.class_id).filter((x): x is string => Boolean(x)));
-        const mySectionIds = new Set(stuRows.map((x) => x.section_id).filter((x): x is string => Boolean(x)));
-
-        let myClassNames = new Set<string>();
-        if (myClassIds.size > 0) {
-          const clsRes = await supabase
-            .from("classes")
-            .select("id,name,name_en")
-            .in("id", Array.from(myClassIds));
-          asRows<{ id: string; name: string; name_en: string | null }>(clsRes.data).forEach((c) => {
-            if (c.name) myClassNames.add(c.name.trim().toLowerCase());
-            if (c.name_en) myClassNames.add(c.name_en.trim().toLowerCase());
-          });
-        }
-
-        if (myClassIds.size === 0) {
-          entries = [];
-        } else {
-          entries = entries.filter((e) => {
-            const rw = rowMap.get(e.row_id);
-            if (!rw) return false;
-            if (rw.class_id) {
-              if (!myClassIds.has(rw.class_id)) return false;
-              if (rw.section_id && mySectionIds.size > 0 && !mySectionIds.has(rw.section_id)) return false;
-              return true;
-            }
-            // पुरानो class_id नभएको पङ्क्तिका लागि कक्षाको नामबाट मिलाउने
-            const yl = rw.year_label.trim().toLowerCase();
-            return Array.from(myClassNames).some((cn) => yl === cn || yl.startsWith(`${cn} `));
-          });
-        }
+        entries = studentScope
+          ? entries.filter((e) => rowMatchesStudentScope(rowMap.get(e.row_id), studentScope))
+          : [];
       } else {
-        // शिक्षक (वा पढाउने एडमिन/विभागीय प्रमुख) ले आज आफ्नै तोकिएको पिरियड मात्र देख्ने
-        const myName = (profile?.full_name ?? "").trim().toLowerCase();
-        const myCsIds = new Set(asRows<{ id: string }>(myCsRes.data).map((c) => c.id));
-        const isMyEntry = (e: EntryRow) =>
-          e.teacher_user_id === userId ||
-          (Boolean(e.class_subject_id) && myCsIds.has(e.class_subject_id as string)) ||
-          (myName.length >= 3 && e.teacher_name.trim().toLowerCase().includes(myName));
-
         // सबै शिक्षक, विभागीय प्रमुख र एडमिनलाई होममा आज आफ्नै तोकिएको कक्षा मात्र देखाउने
-        entries = entries.filter(isMyEntry);
+        entries = entries.filter((e) => entryMatchesTeacher(e, userId, myCsIds, profile?.full_name));
       }
 
       if (entries.length === 0) {

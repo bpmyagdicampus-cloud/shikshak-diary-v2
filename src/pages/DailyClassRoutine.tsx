@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
   Printer,
@@ -22,6 +22,13 @@ import { downloadWord, downloadExcel, type ExportTable } from "../lib/exporters"
 import DateField, { formatYyMmDd } from "../components/common/DateField";
 import RoutinePrintMatrix from "../components/routine/RoutinePrintMatrix";
 import { entryMatchesDay, formatDaysBadge, ROUTINE_WEEKDAYS } from "../lib/routineDays";
+import {
+  entryMatchesTeacher,
+  fetchStudentClassScope,
+  fetchTeacherClassSubjectIds,
+  rowMatchesStudentScope,
+  type StudentClassScope,
+} from "../lib/routineScope";
 import RoutineSmartBuilder from "../components/routine/RoutineSmartBuilder";
 import {
   DEFAULT_ROUTINE_NOTE,
@@ -33,11 +40,16 @@ import {
 
 export default function DailyClassRoutine() {
   const { tx, lang, pick } = useT();
-  const { can, activeMemberships } = useAuth();
+  const { can, activeMemberships, profile } = useAuth();
+  const orgId = useAuthStore((s) => s.currentCampusId);
+  const userId = useAuthStore((s) => s.session?.user.id ?? null);
   const datePref = useAuthStore((s) => s.profile?.datePref ?? "bs");
   const campusName = useAuthStore((s) => s.campuses.find((c) => c.id === s.currentCampusId)?.name ?? "");
-  const canCreate = can.campusAdmin || can.deptHead || can.superAdmin;
-  const isDeptScoped = !can.campusAdmin && !can.superAdmin && can.deptHead;
+  const isFullAdmin = can.campusAdmin || can.superAdmin;
+  const canCreate = isFullAdmin || can.deptHead;
+  const isDeptScoped = !isFullAdmin && can.deptHead;
+  const isTeacherOnly = !isFullAdmin && !can.deptHead && can.teacher;
+  const isStudentOnly = !isFullAdmin && !can.deptHead && !can.teacher && can.student;
   const myDeptIds = useMemo(
     () =>
       activeMemberships
@@ -48,13 +60,94 @@ export default function DailyClassRoutine() {
 
   const rt = useDailyRoutines();
   const [academicYearFilter, setAcademicYearFilter] = useState("");
+  const [studentScope, setStudentScope] = useState<StudentClassScope | null>(null);
+  const [teacherCsIds, setTeacherCsIds] = useState<Set<string>>(() => new Set());
+  const [scopeLoaded, setScopeLoaded] = useState(false);
+
+  useEffect(() => {
+    if (!orgId || !userId || isFullAdmin) {
+      setStudentScope(null);
+      setTeacherCsIds(new Set());
+      setScopeLoaded(true);
+      return;
+    }
+    let alive = true;
+    setScopeLoaded(false);
+    (async () => {
+      if (isStudentOnly) {
+        const sc = await fetchStudentClassScope(orgId, userId);
+        if (alive) {
+          setStudentScope(sc);
+          setTeacherCsIds(new Set());
+          setScopeLoaded(true);
+        }
+      } else {
+        const csIds = await fetchTeacherClassSubjectIds(orgId, userId);
+        if (alive) {
+          setStudentScope(null);
+          setTeacherCsIds(csIds);
+          setScopeLoaded(true);
+        }
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [orgId, userId, isFullAdmin, isStudentOnly]);
+
+  const myTeacherMatches = useMemo(() => {
+    if (isFullAdmin || isStudentOnly) {
+      return { routineIds: new Set<string>(), rowIds: new Set<string>(), entryIds: new Set<string>() };
+    }
+    const routineIds = new Set<string>();
+    const rowIds = new Set<string>();
+    const entryIds = new Set<string>();
+    for (const e of rt.allEntries) {
+      if (entryMatchesTeacher(e, userId, teacherCsIds, profile?.full_name)) {
+        routineIds.add(e.routine_id);
+        rowIds.add(e.row_id);
+        entryIds.add(e.id);
+      }
+    }
+    return { routineIds, rowIds, entryIds };
+  }, [isFullAdmin, isStudentOnly, rt.allEntries, userId, teacherCsIds, profile?.full_name]);
+
+  const studentAllowedRoutineIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (!isStudentOnly || !studentScope) return ids;
+    for (const row of rt.allRows) {
+      if (rowMatchesStudentScope(row, studentScope)) {
+        ids.add(row.routine_id);
+      }
+    }
+    return ids;
+  }, [isStudentOnly, studentScope, rt.allRows]);
+
+  const roleScopedRoutines = useMemo(() => {
+    if (isFullAdmin) return rt.routines;
+    if (!scopeLoaded) return [];
+    if (isStudentOnly) {
+      return rt.routines.filter((r) => studentAllowedRoutineIds.has(r.id));
+    }
+    if (isDeptScoped) {
+      return rt.routines.filter(
+        (r) =>
+          (Boolean(r.department_id) && myDeptIds.includes(r.department_id as string)) ||
+          myTeacherMatches.routineIds.has(r.id),
+      );
+    }
+    if (isTeacherOnly) {
+      return rt.routines.filter((r) => myTeacherMatches.routineIds.has(r.id));
+    }
+    return [];
+  }, [isFullAdmin, scopeLoaded, isStudentOnly, isDeptScoped, isTeacherOnly, rt.routines, studentAllowedRoutineIds, myDeptIds, myTeacherMatches]);
 
   const filteredRoutines = useMemo(() => {
-    if (!academicYearFilter) return rt.routines;
-    return rt.routines.filter(
+    if (!academicYearFilter) return roleScopedRoutines;
+    return roleScopedRoutines.filter(
       (r) => r.academic_year_id === academicYearFilter || r.academic_year_label === academicYearFilter,
     );
-  }, [rt.routines, academicYearFilter]);
+  }, [roleScopedRoutines, academicYearFilter]);
 
   const activeRoutine = useMemo(
     () =>
@@ -63,6 +156,12 @@ export default function DailyClassRoutine() {
       null,
     [filteredRoutines, rt.selectedId],
   );
+
+  useEffect(() => {
+    if (filteredRoutines.length > 0 && !filteredRoutines.some((r) => r.id === rt.selectedId)) {
+      rt.setSelectedId(filteredRoutines[0].id);
+    }
+  }, [filteredRoutines, rt.selectedId, rt.setSelectedId]);
 
   const canEditActive =
     can.campusAdmin ||
@@ -80,9 +179,32 @@ export default function DailyClassRoutine() {
   const [printLayout, setPrintLayout] = useState<"auto" | "compact" | "daywise">("auto");
   const [teacherFilter, setTeacherFilter] = useState("");
 
+  const activeBelongsToMyDept = Boolean(
+    isDeptScoped && activeRoutine?.department_id && myDeptIds.includes(activeRoutine.department_id),
+  );
+
+  const scopedRows = useMemo(() => {
+    if (isFullAdmin || activeBelongsToMyDept) return rt.rows;
+    if (!scopeLoaded) return [];
+    if (isStudentOnly) {
+      return studentScope ? rt.rows.filter((r) => rowMatchesStudentScope(r, studentScope)) : [];
+    }
+    return rt.rows.filter((r) => myTeacherMatches.rowIds.has(r.id));
+  }, [isFullAdmin, activeBelongsToMyDept, scopeLoaded, isStudentOnly, studentScope, rt.rows, myTeacherMatches]);
+
+  const scopedEntries = useMemo(() => {
+    if (isFullAdmin || activeBelongsToMyDept) return rt.entries;
+    if (!scopeLoaded) return [];
+    if (isStudentOnly) {
+      const allowedRowIds = new Set(scopedRows.map((r) => r.id));
+      return rt.entries.filter((e) => allowedRowIds.has(e.row_id));
+    }
+    return rt.entries.filter((e) => entryMatchesTeacher(e, userId, teacherCsIds, profile?.full_name));
+  }, [isFullAdmin, activeBelongsToMyDept, scopeLoaded, isStudentOnly, scopedRows, rt.entries, userId, teacherCsIds, profile?.full_name]);
+
   const hasDaywiseEntries = useMemo(
-    () => rt.entries.some((e) => e.days_of_week && e.days_of_week.length > 0),
-    [rt.entries],
+    () => scopedEntries.some((e) => e.days_of_week && e.days_of_week.length > 0),
+    [scopedEntries],
   );
   const effectivePrintLayout: "compact" | "daywise" =
     printLayout === "auto" ? (hasDaywiseEntries ? "daywise" : "compact") : printLayout;
@@ -120,8 +242,8 @@ export default function DailyClassRoutine() {
   const [copyBusy, setCopyBusy] = useState(false);
 
   const yearOptions = useMemo(
-    () => Array.from(new Set(rt.rows.map((r) => r.year_label))),
-    [rt.rows],
+    () => Array.from(new Set(scopedRows.map((r) => r.year_label))),
+    [scopedRows],
   );
 
   const draftDeptPrograms = useMemo(() => {
@@ -140,8 +262,15 @@ export default function DailyClassRoutine() {
     const rowMap = new Map(rt.allRows.map((r) => [r.id, r]));
     const teacherNameById = new Map(rt.teachers.map((t) => [t.id, t.fullName]));
 
+    const allowedRoutineIds = new Set(roleScopedRoutines.map((r) => r.id));
     return rt.allEntries
       .filter((e) => e.teacher_user_id || e.teacher_name.trim())
+      .filter((e) => {
+        if (isFullAdmin) return true;
+        if (isStudentOnly) return false;
+        if (isDeptScoped) return allowedRoutineIds.has(e.routine_id);
+        return entryMatchesTeacher(e, userId, teacherCsIds, profile?.full_name);
+      })
       .map((e) => {
         const routine = routineMap.get(e.routine_id);
         const slot = slotMap.get(e.slot_id);
@@ -165,7 +294,7 @@ export default function DailyClassRoutine() {
       })
       .filter((x) => !teacherFilter || x.teacherFull === teacherFilter)
       .sort((a, b) => a.teacherFull.localeCompare(b.teacherFull) || a.slotOrder - b.slotOrder);
-  }, [rt.routines, rt.allSlots, rt.allRows, rt.allEntries, rt.teachers, teacherFilter]);
+  }, [rt.routines, rt.allSlots, rt.allRows, rt.allEntries, rt.teachers, teacherFilter, roleScopedRoutines, isFullAdmin, isStudentOnly, isDeptScoped, userId, teacherCsIds, profile?.full_name]);
 
   const teacherFilterList = useMemo(
     () => Array.from(new Set(teacherScheduleRows.map((r) => r.teacherFull))).sort(),
@@ -333,11 +462,11 @@ export default function DailyClassRoutine() {
   };
 
   const exportTable = (): ExportTable => {
-    const visibleRows = yearFilter ? rt.rows.filter((r) => r.year_label === yearFilter) : rt.rows;
+    const visibleRows = yearFilter ? scopedRows.filter((r) => r.year_label === yearFilter) : scopedRows;
     if (effectivePrintLayout === "daywise") {
       const usedDays = new Set<number>();
       let hasSpecific = false;
-      rt.entries.forEach((e) => {
+      scopedEntries.forEach((e) => {
         if (e.days_of_week && e.days_of_week.length > 0) {
           hasSpecific = true;
           e.days_of_week.forEach((d) => usedDays.add(d));
@@ -351,7 +480,7 @@ export default function DailyClassRoutine() {
           : [0, 1, 2, 3, 4, 5];
       const dayRows: string[][] = [];
       for (const row of visibleRows) {
-        const rEntries = rt.entries.filter((x) => x.row_id === row.id);
+        const rEntries = scopedEntries.filter((x) => x.row_id === row.id);
         for (const d of wDays) {
           const wd = ROUTINE_WEEKDAYS[d];
           dayRows.push([
@@ -403,7 +532,7 @@ export default function DailyClassRoutine() {
         row.group_label || "—",
         ...rt.slots.map((s) => {
           if (s.is_break) return s.label || "Break";
-          const list = rt.entries.filter((x) => x.row_id === row.id && x.slot_id === s.id && (dayFilter === null || entryMatchesDay(x.days_of_week, dayFilter)));
+          const list = scopedEntries.filter((x) => x.row_id === row.id && x.slot_id === s.id && (dayFilter === null || entryMatchesDay(x.days_of_week, dayFilter)));
           if (list.length === 0) return "—";
           return list
             .map((e) => {
@@ -459,17 +588,19 @@ export default function DailyClassRoutine() {
 
       {/* Navigation & Selector Bar */}
       <div className="card flex flex-wrap items-center gap-2.5 print:hidden">
-        <select
-          className="field w-40 py-1.5 text-xs"
-          value={academicYearFilter}
-          onChange={(e) => setAcademicYearFilter(e.target.value)}
-          aria-label={tx("शैक्षिक वर्ष फिल्टर", "Filter by academic year")}
-        >
-          <option value="">{tx("सबै शैक्षिक वर्ष", "All academic years")}</option>
-          {rt.academicYears.map((y) => (
-            <option key={y.id} value={y.id}>{y.name}</option>
-          ))}
-        </select>
+        {(isFullAdmin || isDeptScoped || roleScopedRoutines.length > 1) && (
+          <select
+            className="field w-40 py-1.5 text-xs"
+            value={academicYearFilter}
+            onChange={(e) => setAcademicYearFilter(e.target.value)}
+            aria-label={tx("शैक्षिक वर्ष फिल्टर", "Filter by academic year")}
+          >
+            <option value="">{tx("सबै शैक्षिक वर्ष", "All academic years")}</option>
+            {rt.academicYears.map((y) => (
+              <option key={y.id} value={y.id}>{y.name}</option>
+            ))}
+          </select>
+        )}
 
         <select
           className="field max-w-sm flex-1 py-1.5 text-xs font-medium"
@@ -489,17 +620,19 @@ export default function DailyClassRoutine() {
 
         {activeRoutine && mode === "view" && (
           <>
-            <select
-              className="field w-40 py-1.5 text-xs"
-              value={yearFilter}
-              onChange={(e) => setYearFilter(e.target.value)}
-              aria-label={tx("कक्षा छान्नुहोस्", "Filter by class/year")}
-            >
-              <option value="">{tx("सबै कक्षाहरू", "All classes")}</option>
-              {yearOptions.map((y) => (
-                <option key={y} value={y}>{y}</option>
-              ))}
-            </select>
+            {yearOptions.length > 1 && (
+              <select
+                className="field w-40 py-1.5 text-xs"
+                value={yearFilter}
+                onChange={(e) => setYearFilter(e.target.value)}
+                aria-label={tx("कक्षा छान्नुहोस्", "Filter by class/year")}
+              >
+                <option value="">{tx("सबै कक्षाहरू", "All classes")}</option>
+                {yearOptions.map((y) => (
+                  <option key={y} value={y}>{y}</option>
+                ))}
+              </select>
+            )}
             <select
               className="field w-40 py-1.5 text-xs"
               value={dayFilter === null ? "" : String(dayFilter)}
@@ -548,13 +681,15 @@ export default function DailyClassRoutine() {
                 <Edit3 className="h-3.5 w-3.5" aria-hidden="true" /> {tx("स्मार्ट बिल्डर", "Smart builder")}
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => setMode("teachers")}
-              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${mode === "teachers" ? "bg-white text-indigo-700 shadow-sm dark:bg-slate-900 dark:text-indigo-300" : "text-slate-600 dark:text-slate-300"}`}
-            >
-              <Users className="h-3.5 w-3.5" aria-hidden="true" /> {tx("शिक्षक तालिका", "Teacher schedule")}
-            </button>
+            {!isStudentOnly && (
+              <button
+                type="button"
+                onClick={() => setMode("teachers")}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${mode === "teachers" ? "bg-white text-indigo-700 shadow-sm dark:bg-slate-900 dark:text-indigo-300" : "text-slate-600 dark:text-slate-300"}`}
+              >
+                <Users className="h-3.5 w-3.5" aria-hidden="true" /> {tx("शिक्षक तालिका", "Teacher schedule")}
+              </button>
+            )}
           </div>
 
           {activeRoutine && canEditActive && (
@@ -591,8 +726,8 @@ export default function DailyClassRoutine() {
             routine={activeRoutine}
             campusName={campusName}
             slots={rt.slots}
-            rows={rt.rows}
-            entries={rt.entries}
+            rows={scopedRows}
+            entries={scopedEntries}
             yearFilter={yearFilter}
             dayFilter={dayFilter}
             layoutMode={effectivePrintLayout}
@@ -600,8 +735,12 @@ export default function DailyClassRoutine() {
           />
         ) : (
           <div className="card py-12 text-center text-sm text-slate-500">
-            {rt.loading
+            {rt.loading || !scopeLoaded
               ? tx("लोड हुँदैछ…", "Loading…")
+              : isStudentOnly
+              ? tx("तपाईंको कक्षाको दैनिक तालिका अहिलेसम्म प्रकाशित भएको छैन।", "No daily class routine has been published for your class yet.")
+              : isTeacherOnly
+              ? tx("तपाईंको नाममा अहिलेसम्म कुनै कक्षा तालिका तोकिएको छैन।", "No classes are assigned to you in the routine yet.")
               : tx("अहिलेसम्म कुनै दैनिक कक्षा तालिका बनाइएको छैन। माथिको 'नयाँ रूटिन बनाउनुहोस्' बटनबाट सुरु गर्नुहोस्।", "No daily class routine created yet. Click 'New routine' above to get started.")}
           </div>
         )
@@ -641,12 +780,14 @@ export default function DailyClassRoutine() {
               <h2 className="text-sm font-semibold">{tx("क्याम्पसभरिका शिक्षकहरूको दैनिक कार्यतालिका", "Campus-wide teacher daily schedule")}</h2>
               <p className="text-xs text-slate-500">{tx("सबै विभाग र कार्यक्रमका रूटिनहरू मिलाएर देखाइएको शिक्षक कार्यभार।", "Combined daily periods across all departments and programs.")}</p>
             </div>
-            <select className="field w-56 py-1.5 text-xs" value={teacherFilter} onChange={(e) => setTeacherFilter(e.target.value)}>
-              <option value="">{tx("सबै शिक्षकहरू", "All teachers")}</option>
-              {teacherFilterList.map((name) => (
-                <option key={name} value={name}>{name}</option>
-              ))}
-            </select>
+            {!isTeacherOnly && (
+              <select className="field w-56 py-1.5 text-xs" value={teacherFilter} onChange={(e) => setTeacherFilter(e.target.value)}>
+                <option value="">{tx("सबै शिक्षकहरू", "All teachers")}</option>
+                {teacherFilterList.map((name) => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
+              </select>
+            )}
           </div>
 
           {!teacherScheduleRows.length ? (
