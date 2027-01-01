@@ -27,6 +27,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,ico,woff2}"],
+        globIgnores: ["**/vendor-xlsx*.js"],
         runtimeCaching: [
           // Supabase डाटा कहिल्यै cache नहुने: पुरानो डाटा देखिने जोखिम हटाउन
           { urlPattern: ({ url }) => url.hostname.endsWith(".supabase.co"), handler: "NetworkOnly" },
@@ -36,6 +37,18 @@ export default defineConfig({
     }),
   ],
   build: {
-    chunkSizeWarningLimit: 600,
+    chunkSizeWarningLimit: 650,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return;
+          if (id.includes("xlsx")) return "vendor-xlsx";
+          if (id.includes("@supabase")) return "vendor-supabase";
+          if (id.includes("react-dom") || id.includes("react-router") || /node_modules\/react\//.test(id)) return "vendor-react";
+          if (id.includes("nepali-date-converter")) return "vendor-nepali";
+          if (id.includes("lucide-react") || id.includes("sonner") || id.includes("zustand") || id.includes("zod")) return "vendor-ui";
+        },
+      },
+    },
   },
 });

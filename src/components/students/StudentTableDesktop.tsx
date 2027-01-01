@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import * as XLSX from "xlsx";
 import {
   BookOpen,
   Columns3,
@@ -131,7 +130,8 @@ export default function StudentTableDesktop({ rows, actionsFor, onOpen }: Props)
     });
   };
 
-  const exportVisible = () => {
+  const exportVisible = async () => {
+    const XLSX = await import("xlsx");
     const exportCols = activeCols.filter((c) => c.key !== "photo");
     const data = rows.map((r) => {
       const obj: Record<string, string> = {};

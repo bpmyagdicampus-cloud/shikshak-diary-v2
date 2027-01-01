@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 import { bsToAdIso } from "./dates";
 import type { UnitDraft } from "../hooks/usePlanning";
 
@@ -38,6 +37,7 @@ function parseFlexibleDate(raw: string): string {
 }
 
 export async function parseUnitPlanExcel(file: File, startUnitNo = 1): Promise<UnitDraft[]> {
+  const XLSX = await import("xlsx");
   const buf = await file.arrayBuffer();
   const wb = XLSX.read(buf, { type: "array" });
   const sheet = wb.Sheets[wb.SheetNames[0]];
@@ -78,7 +78,8 @@ export async function parseUnitPlanExcel(file: File, startUnitNo = 1): Promise<U
   return out;
 }
 
-export function downloadUnitPlanTemplate(): void {
+export async function downloadUnitPlanTemplate(): Promise<void> {
+  const XLSX = await import("xlsx");
   const sample = [
     {
       "Unit No": 1,

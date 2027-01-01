@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 
 /** Excel/CSV बाट विद्यार्थी पढ्ने र टेम्प्लेट बनाउने (v53: क्याम्पसको १२-कलाम नमुना + पुरानो टेम्प्लेट समर्थित) */
 
@@ -65,6 +64,7 @@ function extractRollFromCode(code: string): string {
 
 /** फाइलबाट पङ्क्तिहरू (नयाँ १२-कलाम र पुरानो दुवै टेम्प्लेट समर्थित; केवल StudentName अनिवार्य) */
 export async function parseStudentFile(file: File): Promise<ImportRow[]> {
+  const XLSX = await import("xlsx");
   const buf = await file.arrayBuffer();
   const wb = XLSX.read(buf, { type: "array" });
   const sheet = wb.Sheets[wb.SheetNames[0]];
@@ -146,7 +146,8 @@ export async function parseStudentFile(file: File): Promise<ImportRow[]> {
 }
 
 /** क्याम्पसको नमुना अनुसार १२-कलाम Excel टेम्प्लेट (केवल StudentName अनिवार्य) */
-export function downloadStudentTemplate(): void {
+export async function downloadStudentTemplate(): Promise<void> {
+  const XLSX = await import("xlsx");
   const sample = [
     {
       CodeNumber: "25-MBS2082/83",
@@ -204,7 +205,8 @@ export interface ExportStudentRow {
   hasLogin: boolean;
 }
 
-export function exportStudents(rows: ExportStudentRow[], fileName: string): void {
+export async function exportStudents(rows: ExportStudentRow[], fileName: string): Promise<void> {
+  const XLSX = await import("xlsx");
   const data = rows.map((r) => ({
     "Student ID": r.code,
     Name: r.name,

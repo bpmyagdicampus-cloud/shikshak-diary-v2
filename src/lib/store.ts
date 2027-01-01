@@ -136,6 +136,50 @@ function writeStoredCampus(campusId: string): void {
   }
 }
 
+const AUTH_CACHE_KEY = "sd_auth_cache_v1";
+const AUTH_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+interface AuthCacheSnapshot {
+  uid: string;
+  profile: UserProfile | null;
+  isSuperAdmin: boolean;
+  memberships: Membership[];
+  campuses: CampusOption[];
+  currentCampusId: string | null;
+  savedAt: number;
+}
+
+function readAuthCache(uid: string): AuthCacheSnapshot | null {
+  try {
+    const raw = localStorage.getItem(AUTH_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AuthCacheSnapshot;
+    if (!parsed || parsed.uid !== uid) return null;
+    if (Date.now() - (parsed.savedAt ?? 0) > AUTH_CACHE_MAX_AGE_MS) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeAuthCache(snap: AuthCacheSnapshot): void {
+  try {
+    localStorage.setItem(AUTH_CACHE_KEY, JSON.stringify(snap));
+  } catch {
+    /* ignore */
+  }
+}
+
+function clearAuthCache(): void {
+  try {
+    localStorage.removeItem(AUTH_CACHE_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+let refreshInFlight: Promise<void> | null = null;
+
 /** सक्रिय क्याम्पस: अघिल्लो छनोट मान्य छ भने त्यही, नभए पहिलो उपलब्ध */
 function resolveCampus(preferred: string | null, campuses: CampusOption[]): string | null {
   if (preferred && campuses.some((c) => c.id === preferred)) return preferred;
@@ -164,26 +208,46 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   refresh: async () => {
-    set({ status: "loading", errorMessage: null });
-    try {
-      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError) throw sessionError;
-      const session = sessionData.session;
-
-      if (!session) {
-        set({
-          status: "signed_out",
-          session: null,
-          profile: null,
-          isSuperAdmin: false,
-          memberships: [],
-          campuses: [],
-          currentCampusId: null,
-        });
-        return;
+    if (refreshInFlight) return refreshInFlight;
+    const run = async () => {
+      if (get().status !== "ready") {
+        set({ status: "loading", errorMessage: null });
       }
+      try {
+        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
+        const session = sessionData.session;
 
-      const uid = session.user.id;
+        if (!session) {
+          clearAuthCache();
+          set({
+            status: "signed_out",
+            session: null,
+            profile: null,
+            isSuperAdmin: false,
+            memberships: [],
+            campuses: [],
+            currentCampusId: null,
+          });
+          return;
+        }
+
+        const uid = session.user.id;
+        // सुरक्षित Startup Cache: पहिलेकै सेसन भए तुरुन्त UI देखाएर पछाडिबाट Supabase बाट ताजा प्रमाणित गर्ने
+        if (get().status !== "ready") {
+          const cached = readAuthCache(uid);
+          if (cached) {
+            set({
+              status: "ready",
+              session,
+              profile: cached.profile,
+              isSuperAdmin: cached.isSuperAdmin,
+              memberships: cached.memberships,
+              campuses: cached.campuses,
+              currentCampusId: resolveCampus(readStoredCampus() ?? cached.currentCampusId, cached.campuses),
+            });
+          }
+        }
       const [profileRes, superRes, membershipRes] = await Promise.all([
         supabase
           .from("profiles")
@@ -248,19 +312,36 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         campuses = [...unique.entries()].map(([id, v]) => ({ id, name: v.name, nameEn: v.nameEn }));
       }
 
-      set({
-        status: "ready",
-        session,
-        profile,
-        isSuperAdmin,
-        memberships,
-        campuses,
-        currentCampusId: resolveCampus(readStoredCampus(), campuses),
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Unknown auth error";
-      set({ status: "error", errorMessage: message });
-    }
+        const resolvedCampus = resolveCampus(readStoredCampus(), campuses);
+        writeAuthCache({
+          uid,
+          profile,
+          isSuperAdmin,
+          memberships,
+          campuses,
+          currentCampusId: resolvedCampus,
+          savedAt: Date.now(),
+        });
+        set({
+          status: "ready",
+          session,
+          profile,
+          isSuperAdmin,
+          memberships,
+          campuses,
+          currentCampusId: resolvedCampus,
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Unknown auth error";
+        if (get().status !== "ready") {
+          set({ status: "error", errorMessage: message });
+        }
+      }
+    };
+    refreshInFlight = run().finally(() => {
+      refreshInFlight = null;
+    });
+    return refreshInFlight;
   },
 
   setCurrentCampus: (campusId) => {
@@ -270,6 +351,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   signOut: async () => {
+    clearAuthCache();
     const { error } = await supabase.auth.signOut();
     if (error) {
       set({ errorMessage: error.message });
