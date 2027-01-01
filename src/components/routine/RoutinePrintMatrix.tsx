@@ -73,13 +73,11 @@ export default function RoutinePrintMatrix({
     return spans;
   }, [visibleRows]);
 
-  const totalSubRows = visibleRows.length * 4;
+  const totalSubRows = visibleRows.length * 2;
 
   const detailLabels = [
-    { key: "subject_name" as const, ne: "विषय", en: "Subjects" },
-    { key: "code_no" as const, ne: "कोड नं.", en: "Code No" },
-    { key: "room_no" as const, ne: "कोठा नं.", en: "Room No" },
-    { key: "teacher_name" as const, ne: "शिक्षक", en: "Teacher" },
+    { key: "subject" as const, ne: "विषय (कोड)", en: "Subject (Code)" },
+    { key: "teacher" as const, ne: "शिक्षक / कोठा", en: "Teacher / Room" },
   ];
 
   const dayFilterLabel =
@@ -335,7 +333,7 @@ export default function RoutinePrintMatrix({
                         {/* Year cell spanning across all its groups and 4 detail sub-rows */}
                         {isFirstOfYear && subIdx === 0 && (
                           <td
-                            rowSpan={yearGroupSize * 4}
+                            rowSpan={yearGroupSize * 2}
                             className="border border-slate-900 px-2 py-2 font-bold align-middle whitespace-nowrap"
                           >
                             {row.year_label}
@@ -345,7 +343,7 @@ export default function RoutinePrintMatrix({
                         {/* Optional Group/Section cell spanning 4 detail sub-rows */}
                         {hasGroups && subIdx === 0 && (
                           <td
-                            rowSpan={4}
+                            rowSpan={2}
                             className="border border-slate-900 px-2 py-2 font-semibold align-middle whitespace-nowrap"
                           >
                             {row.group_label || "—"}
@@ -376,12 +374,42 @@ export default function RoutinePrintMatrix({
                             return null;
                           }
                           const cellEntries = entryListMap.get(`${row.id}|${slot.id}`) ?? [];
+                          const renderEntryPart = (ce: RoutineEntry, multi: boolean) => {
+                            const badge = dayFilter === null ? formatDaysBadge(ce.days_of_week, lang) : "";
+                            if (dl.key === "subject") {
+                              return (
+                                <>
+                                  {badge && (
+                                    <span className="mr-1 inline-block rounded bg-indigo-50 px-1 text-[9.5px] font-bold text-indigo-800 print:border print:border-slate-500 print:bg-transparent print:text-slate-900">
+                                      {multi ? `${badge}:` : badge}
+                                    </span>
+                                  )}
+                                  <span>{ce.subject_name || "—"}</span>
+                                  {ce.code_no && (
+                                    <span className="ml-1 font-normal text-slate-600 print:text-slate-800">
+                                      ({ce.code_no})
+                                    </span>
+                                  )}
+                                </>
+                              );
+                            }
+                            const teacherPart = ce.teacher_name || "";
+                            const roomPart = ce.room_no ? `${tx("कोठा", "R")}: ${ce.room_no}` : "";
+                            if (!teacherPart && !roomPart) return <span>—</span>;
+                            return (
+                              <>
+                                {teacherPart && <span>{teacherPart}</span>}
+                                {teacherPart && roomPart && <span className="mx-1 text-slate-400">·</span>}
+                                {roomPart && <span className="text-[11px] font-medium text-slate-600 print:text-slate-800">{roomPart}</span>}
+                              </>
+                            );
+                          };
                           return (
                             <td
                               key={slot.id}
                               onClick={editable && onEditCell ? () => onEditCell(row, slot) : undefined}
                               className={`border border-slate-900 px-1.5 py-1 ${
-                                dl.key === "subject_name" ? "font-semibold" : ""
+                                dl.key === "subject" ? "font-semibold" : ""
                               } ${
                                 editable && onEditCell
                                   ? "cursor-pointer hover:bg-indigo-50"
@@ -392,29 +420,14 @@ export default function RoutinePrintMatrix({
                               {cellEntries.length === 0 ? (
                                 ""
                               ) : cellEntries.length === 1 ? (
-                                <span>
-                                  {dl.key === "subject_name" && dayFilter === null && formatDaysBadge(cellEntries[0].days_of_week, lang) && (
-                                    <span className="mr-1 inline-block rounded bg-indigo-50 px-1 text-[9.5px] font-bold text-indigo-800 print:border print:border-slate-500 print:bg-transparent print:text-slate-900">
-                                      {formatDaysBadge(cellEntries[0].days_of_week, lang)}
-                                    </span>
-                                  )}
-                                  {cellEntries[0][dl.key] || ""}
-                                </span>
+                                <span>{renderEntryPart(cellEntries[0], false)}</span>
                               ) : (
                                 <div className="divide-y divide-slate-300">
-                                  {cellEntries.map((ce) => {
-                                    const badge = dayFilter === null ? formatDaysBadge(ce.days_of_week, lang) : "";
-                                    return (
-                                      <div key={ce.id} className="py-0.5 first:pt-0 last:pb-0">
-                                        {dl.key === "subject_name" && badge && (
-                                          <span className="mr-1 inline-block rounded bg-indigo-50 px-1 text-[9.5px] font-bold text-indigo-800 print:border print:border-slate-500 print:bg-transparent print:text-slate-900">
-                                            {badge}:
-                                          </span>
-                                        )}
-                                        <span>{ce[dl.key] || "—"}</span>
-                                      </div>
-                                    );
-                                  })}
+                                  {cellEntries.map((ce) => (
+                                    <div key={ce.id} className="py-0.5 first:pt-0 last:pb-0">
+                                      {renderEntryPart(ce, true)}
+                                    </div>
+                                  ))}
                                 </div>
                               )}
                             </td>
@@ -424,7 +437,7 @@ export default function RoutinePrintMatrix({
                         {/* Effective From column merged per Year */}
                         {isFirstOfYear && subIdx === 0 && (
                           <td
-                            rowSpan={yearGroupSize * 4}
+                            rowSpan={yearGroupSize * 2}
                             className="border border-slate-900 px-2 py-2 text-[11px] font-medium align-middle"
                           >
                             {effectiveText || "—"}
