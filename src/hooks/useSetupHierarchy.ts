@@ -319,48 +319,63 @@ export function useSetupHierarchy(): SetupHierarchyResult {
           .select("id,name,name_en,code")
           .eq("department_id", values.departmentId)
           .is("archived_at", null);
+        let matchedExistingId: string | null = null;
         if (!existingRes.error && existingRes.data) {
           const existingList = (existingRes.data as unknown) as { id: string; name: string; name_en: string | null; code: string | null }[];
-          const isDup = existingList.some((sub) => {
+          const matched = existingList.find((sub) => {
             const sName = (sub.name ?? "").trim().toLowerCase();
             const sEn = (sub.name_en ?? "").trim().toLowerCase();
             const sCode = (sub.code ?? "").trim().toLowerCase();
             const nameMatches = sName === primaryNorm || (enNorm !== "" && (sEn === enNorm || sName === enNorm));
             return nameMatches && sCode === codeNorm;
           });
-          if (isDup) {
-            toast.error(tx("यो विषय (नाम र कोड) पहिले नै छ। कृपया पहिले बनेको विषय छान्नुहोस् वा फरक कोड लेख्नुहोस्।", "This subject (name and code) already exists. Please select the existing subject or use a different code."));
-            return false;
-          }
+          if (matched) matchedExistingId = matched.id;
         }
 
-        const baseSub = {
-          org_id: orgId,
-          department_id: values.departmentId,
-          name: primaryName,
-          name_en: englishName,
-          code: codeTrim || null,
-        };
-        const extSub = {
-          ...baseSub,
-          program_id: values.programId || null,
-          class_id: values.classId || null,
-          theory_full_marks: theoryFm,
-          practical_full_marks: practicalFm,
-        };
-
-        let ins = await supabase.from("subjects").insert(extSub).select("id").single();
-        if (ins.error && /column .* does not exist/i.test(ins.error.message)) {
-          ins = await supabase.from("subjects").insert(baseSub).select("id").single();
-        }
-        if (ins.error) {
-          if (ins.error.code === "23505" || /duplicate key|unique constraint/i.test(ins.error.message)) {
-            toast.error(tx("यो विषय पहिले नै छ। कृपया पहिले बनेको विषय छान्नुहोस् वा फरक नाम/कोड लेख्नुहोस्।", "This subject already exists. Please select the existing subject or use a different name/code."));
+        if (matchedExistingId) {
+          // यदि यो विषय यही कक्षामा पहिले नै जोडिएको छ भने duplicate इरर देखाएर रोक्ने
+          const linkedSameClass = await supabase
+            .from("class_subjects")
+            .select("id")
+            .eq("class_id", values.classId)
+            .eq("subject_id", matchedExistingId)
+            .is("archived_at", null)
+            .maybeSingle();
+          if (!linkedSameClass.error && linkedSameClass.data) {
+            toast.error(tx("यो विषय (नाम र कोड) यस कक्षामा पहिले नै छ।", "This subject (name and code) already exists in this class."));
             return false;
           }
-          throw new Error(ins.error.message);
+          // यदि subjects तालिकामा पहिले नै छ तर यो कक्षामा जोडिएको छैन भने यही विषयलाई यस कक्षामा जोड्ने
+          subjectId = matchedExistingId;
+        } else {
+          const baseSub = {
+            org_id: orgId,
+            department_id: values.departmentId,
+            name: primaryName,
+            name_en: englishName,
+            code: codeTrim || null,
+          };
+          const extSub = {
+            ...baseSub,
+            program_id: values.programId || null,
+            class_id: values.classId || null,
+            theory_full_marks: theoryFm,
+            practical_full_marks: practicalFm,
+          };
+
+          let ins = await supabase.from("subjects").insert(extSub).select("id").single();
+          if (ins.error && /column .* does not exist/i.test(ins.error.message)) {
+            ins = await supabase.from("subjects").insert(baseSub).select("id").single();
+          }
+          if (ins.error) {
+            if (ins.error.code === "23505" || /duplicate key|unique constraint/i.test(ins.error.message)) {
+              toast.error(tx("यो विषय (नाम र कोड) पहिले नै छ। कृपया फरक नाम वा कोड लेख्नुहोस्।", "This subject (name and code) already exists. Please use a different name or code."));
+              return false;
+            }
+            throw new Error(ins.error.message);
+          }
+          subjectId = (ins.data as { id: string }).id;
         }
-        subjectId = (ins.data as { id: string }).id;
       }
 
       const existingLinkRes = await supabase
