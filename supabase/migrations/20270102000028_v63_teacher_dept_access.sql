@@ -28,7 +28,7 @@ grant execute on function public.user_teaching_dept_ids() to authenticated;
 
 -- Update teaches_class_subject so teachers/HODs/admins can write diaries & assessments
 -- for their own assigned subjects AND any subject inside their joined department(s).
-create or replace function public.teaches_class_subject(p_class_subject_id uuid)
+create or replace function public.teaches_class_subject(p_cs uuid)
 returns boolean
 language sql stable security definer set search_path = public
 as $$
@@ -36,7 +36,7 @@ as $$
     select 1
     from public.class_subjects cs
     left join public.classes c on c.id = cs.class_id
-    where cs.id = p_class_subject_id
+    where cs.id = p_cs
       and (
         cs.teacher_user_id = auth.uid()
         or c.department_id in (select public.user_teaching_dept_ids())
