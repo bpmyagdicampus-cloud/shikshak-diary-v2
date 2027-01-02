@@ -26,6 +26,7 @@ import {
   entryMatchesTeacher,
   fetchStudentClassScope,
   fetchTeacherClassSubjectIds,
+  fetchUserTeachingDeptIds,
   rowMatchesStudentScope,
   type StudentClassScope,
 } from "../lib/routineScope";
@@ -62,12 +63,15 @@ export default function DailyClassRoutine() {
   const [academicYearFilter, setAcademicYearFilter] = useState("");
   const [studentScope, setStudentScope] = useState<StudentClassScope | null>(null);
   const [teacherCsIds, setTeacherCsIds] = useState<Set<string>>(() => new Set());
+  const [teachingDeptIds, setTeachingDeptIds] = useState<Set<string>>(() => new Set());
+  const [routineScopeMode, setRoutineScopeMode] = useState<"mine" | "dept">(() => (isDeptScoped ? "dept" : "mine"));
   const [scopeLoaded, setScopeLoaded] = useState(false);
 
   useEffect(() => {
     if (!orgId || !userId || isFullAdmin) {
       setStudentScope(null);
       setTeacherCsIds(new Set());
+      setTeachingDeptIds(new Set());
       setScopeLoaded(true);
       return;
     }
@@ -79,13 +83,18 @@ export default function DailyClassRoutine() {
         if (alive) {
           setStudentScope(sc);
           setTeacherCsIds(new Set());
+          setTeachingDeptIds(new Set());
           setScopeLoaded(true);
         }
       } else {
-        const csIds = await fetchTeacherClassSubjectIds(orgId, userId);
+        const [csIds, deptIds] = await Promise.all([
+          fetchTeacherClassSubjectIds(orgId, userId),
+          fetchUserTeachingDeptIds(orgId, userId, activeMemberships),
+        ]);
         if (alive) {
           setStudentScope(null);
           setTeacherCsIds(csIds);
+          setTeachingDeptIds(deptIds);
           setScopeLoaded(true);
         }
       }
@@ -93,7 +102,7 @@ export default function DailyClassRoutine() {
     return () => {
       alive = false;
     };
-  }, [orgId, userId, isFullAdmin, isStudentOnly]);
+  }, [orgId, userId, isFullAdmin, isStudentOnly, activeMemberships]);
 
   const myTeacherMatches = useMemo(() => {
     if (isFullAdmin || isStudentOnly) {
@@ -123,24 +132,24 @@ export default function DailyClassRoutine() {
     return ids;
   }, [isStudentOnly, studentScope, rt.allRows]);
 
+  const showDeptWide = (isDeptScoped || isTeacherOnly) && routineScopeMode === "dept";
+
   const roleScopedRoutines = useMemo(() => {
     if (isFullAdmin) return rt.routines;
     if (!scopeLoaded) return [];
     if (isStudentOnly) {
       return rt.routines.filter((r) => studentAllowedRoutineIds.has(r.id));
     }
-    if (isDeptScoped) {
+    if (showDeptWide) {
       return rt.routines.filter(
         (r) =>
-          (Boolean(r.department_id) && myDeptIds.includes(r.department_id as string)) ||
+          (Boolean(r.department_id) && (teachingDeptIds.has(r.department_id as string) || myDeptIds.includes(r.department_id as string))) ||
           myTeacherMatches.routineIds.has(r.id),
       );
     }
-    if (isTeacherOnly) {
-      return rt.routines.filter((r) => myTeacherMatches.routineIds.has(r.id));
-    }
-    return [];
-  }, [isFullAdmin, scopeLoaded, isStudentOnly, isDeptScoped, isTeacherOnly, rt.routines, studentAllowedRoutineIds, myDeptIds, myTeacherMatches]);
+    // "आफ्नो मात्र" (My classes)
+    return rt.routines.filter((r) => myTeacherMatches.routineIds.has(r.id));
+  }, [isFullAdmin, scopeLoaded, isStudentOnly, showDeptWide, rt.routines, studentAllowedRoutineIds, teachingDeptIds, myDeptIds, myTeacherMatches]);
 
   const filteredRoutines = useMemo(() => {
     if (!academicYearFilter) return roleScopedRoutines;
@@ -180,7 +189,9 @@ export default function DailyClassRoutine() {
   const [teacherFilter, setTeacherFilter] = useState("");
 
   const activeBelongsToMyDept = Boolean(
-    isDeptScoped && activeRoutine?.department_id && myDeptIds.includes(activeRoutine.department_id),
+    showDeptWide &&
+      activeRoutine?.department_id &&
+      (teachingDeptIds.has(activeRoutine.department_id) || myDeptIds.includes(activeRoutine.department_id)),
   );
 
   const scopedRows = useMemo(() => {
@@ -268,7 +279,7 @@ export default function DailyClassRoutine() {
       .filter((e) => {
         if (isFullAdmin) return true;
         if (isStudentOnly) return false;
-        if (isDeptScoped) return allowedRoutineIds.has(e.routine_id);
+        if (showDeptWide) return allowedRoutineIds.has(e.routine_id);
         return entryMatchesTeacher(e, userId, teacherCsIds, profile?.full_name);
       })
       .map((e) => {
@@ -294,7 +305,7 @@ export default function DailyClassRoutine() {
       })
       .filter((x) => !teacherFilter || x.teacherFull === teacherFilter)
       .sort((a, b) => a.teacherFull.localeCompare(b.teacherFull) || a.slotOrder - b.slotOrder);
-  }, [rt.routines, rt.allSlots, rt.allRows, rt.allEntries, rt.teachers, teacherFilter, roleScopedRoutines, isFullAdmin, isStudentOnly, isDeptScoped, userId, teacherCsIds, profile?.full_name]);
+  }, [rt.routines, rt.allSlots, rt.allRows, rt.allEntries, rt.teachers, teacherFilter, roleScopedRoutines, isFullAdmin, isStudentOnly, showDeptWide, userId, teacherCsIds, profile?.full_name]);
 
   const teacherFilterList = useMemo(
     () => Array.from(new Set(teacherScheduleRows.map((r) => r.teacherFull))).sort(),
@@ -644,6 +655,24 @@ export default function DailyClassRoutine() {
                 <option key={wd.id} value={wd.id}>{lang === "ne" ? wd.ne : wd.en}</option>
               ))}
             </select>
+            {(isTeacherOnly || isDeptScoped) && (
+              <div className="inline-flex rounded-lg border border-indigo-200 bg-indigo-50/60 p-0.5 text-[11px] dark:border-indigo-800 dark:bg-indigo-950/40">
+                <button
+                  type="button"
+                  onClick={() => { setRoutineScopeMode("mine"); setYearFilter(""); }}
+                  className={`rounded-md px-2.5 py-1 font-medium transition ${routineScopeMode === "mine" ? "bg-white text-indigo-700 shadow-sm dark:bg-slate-900 dark:text-indigo-300" : "text-slate-600 dark:text-slate-300"}`}
+                >
+                  {tx("आफ्नो मात्र", "My classes")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setRoutineScopeMode("dept"); setYearFilter(""); }}
+                  className={`rounded-md px-2.5 py-1 font-medium transition ${routineScopeMode === "dept" ? "bg-white text-indigo-700 shadow-sm dark:bg-slate-900 dark:text-indigo-300" : "text-slate-600 dark:text-slate-300"}`}
+                >
+                  {tx("विभागको पूरा", "Department full")}
+                </button>
+              </div>
+            )}
             <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-800">
               <button
                 type="button"
@@ -780,7 +809,7 @@ export default function DailyClassRoutine() {
               <h2 className="text-sm font-semibold">{tx("क्याम्पसभरिका शिक्षकहरूको दैनिक कार्यतालिका", "Campus-wide teacher daily schedule")}</h2>
               <p className="text-xs text-slate-500">{tx("सबै विभाग र कार्यक्रमका रूटिनहरू मिलाएर देखाइएको शिक्षक कार्यभार।", "Combined daily periods across all departments and programs.")}</p>
             </div>
-            {!isTeacherOnly && (
+            {(isFullAdmin || showDeptWide) && (
               <select className="field w-56 py-1.5 text-xs" value={teacherFilter} onChange={(e) => setTeacherFilter(e.target.value)}>
                 <option value="">{tx("सबै शिक्षकहरू", "All teachers")}</option>
                 {teacherFilterList.map((name) => (

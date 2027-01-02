@@ -25,18 +25,30 @@ export const emptyAssessmentDraft = (csId: string): AssessmentDraft => ({
   csId, date: new Date().toISOString().slice(0, 10), kind: "assignment", title: "", fullMarks: 10,
 });
 
-export function useAssessments(csFilter: string) {
+export function useAssessments(csFilter: string, allowedCsIds?: string[]) {
   const userId = useAuthStore((s) => s.session?.user.id ?? null);
   const [rows, setRows] = useState<AssessmentRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const allowedKey = allowedCsIds ? allowedCsIds.join(",") : "";
 
   const reload = useCallback(async () => {
     if (!userId) return;
+    if (allowedCsIds && !csFilter && allowedCsIds.length === 0) {
+      setRows([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
-    let q = supabase.from("assessments").select("id,class_subject_id,assessment_date,kind,title,full_marks").eq("teacher_user_id", userId);
-    if (csFilter) q = q.eq("class_subject_id", csFilter);
+    let q = supabase.from("assessments").select("id,class_subject_id,assessment_date,kind,title,full_marks");
+    if (csFilter) {
+      q = q.eq("class_subject_id", csFilter);
+    } else if (allowedCsIds && allowedCsIds.length > 0) {
+      q = q.in("class_subject_id", allowedCsIds);
+    } else {
+      q = q.eq("teacher_user_id", userId);
+    }
     const a = await q.order("assessment_date", { ascending: false });
     if (a.error) {
       setError(a.error.message);
@@ -55,7 +67,7 @@ export function useAssessments(csFilter: string) {
       fullMarks: Number(x.full_marks), markedCount: counts.get(x.id) ?? 0,
     })));
     setLoading(false);
-  }, [userId, csFilter]);
+  }, [userId, csFilter, allowedKey]);
 
   useEffect(() => {
     void reload();

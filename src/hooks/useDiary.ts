@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { useAuthStore } from "../lib/store";
+import { useAuth } from "../lib/auth";
+import { fetchUserTeachingDeptIds } from "../lib/routineScope";
 import { adIsoToBs, bsToAdIso } from "../lib/dates";
 
 /* ------------------------------------------------------------------ */
@@ -108,6 +110,7 @@ interface CsRow {
   id: string;
   class_id: string;
   subject_id: string;
+  teacher_user_id: string | null;
   total_lh: number;
   archived_at: string | null;
 }
@@ -214,6 +217,8 @@ export interface UseDiaryResult {
 export function useDiary(): UseDiaryResult {
   const orgId = useAuthStore((s) => s.currentCampusId);
   const userId = useAuthStore((s) => s.session?.user.id ?? null);
+  const { can, activeMemberships } = useAuth();
+  const isFullAdmin = can.campusAdmin || can.superAdmin;
 
   const [classSubjects, setClassSubjects] = useState<MyClassSubject[]>([]);
   const [entries, setEntries] = useState<DiaryEntry[]>([]);
@@ -229,31 +234,50 @@ export function useDiary(): UseDiaryResult {
     setLoading(true);
     setError(null);
     try {
-      const csRes = await supabase
-        .from("class_subjects")
-        .select("id,class_id,subject_id,total_lh,archived_at")
-        .eq("org_id", orgId)
-        .eq("teacher_user_id", userId)
-        .is("archived_at", null);
+      const [csRes, allClsRes, teachingDeptIds] = await Promise.all([
+        supabase
+          .from("class_subjects")
+          .select("id,class_id,subject_id,teacher_user_id,total_lh,archived_at")
+          .eq("org_id", orgId)
+          .is("archived_at", null),
+        supabase
+          .from("classes")
+          .select("id,name,name_en,department_id")
+          .eq("org_id", orgId),
+        isFullAdmin
+          ? Promise.resolve(new Set<string>())
+          : fetchUserTeachingDeptIds(orgId, userId, activeMemberships),
+      ]);
       if (csRes.error) throw new Error(csRes.error.message);
-      const cs = ((csRes.data ?? []) as unknown) as CsRow[];
+      if (allClsRes.error) throw new Error(allClsRes.error.message);
+
+      const clsMap = new Map(
+        ((allClsRes.data ?? []) as unknown as { id: string; name: string; name_en: string | null; department_id: string | null }[]).map((c) => [c.id, c])
+      );
+
+      const allCs = ((csRes.data ?? []) as unknown) as CsRow[];
+      const cs = allCs
+        .filter((x) => {
+          if (isFullAdmin) return true;
+          if (x.teacher_user_id === userId) return true;
+          const deptId = clsMap.get(x.class_id)?.department_id;
+          return Boolean(deptId && teachingDeptIds.has(deptId));
+        })
+        .sort((a, b) => {
+          const aMine = a.teacher_user_id === userId ? 0 : 1;
+          const bMine = b.teacher_user_id === userId ? 0 : 1;
+          return aMine - bMine;
+        });
+
       if (!cs.length) {
         setClassSubjects([]);
         setEntries([]);
         return;
       }
 
-      const classIds = [...new Set(cs.map((x) => x.class_id))];
       const subjIds = [...new Set(cs.map((x) => x.subject_id))];
-      const [clsRes, subRes] = await Promise.all([
-        supabase.from("classes").select("id,name,name_en").in("id", classIds),
-        supabase.from("subjects").select("id,name,name_en").in("id", subjIds),
-      ]);
-      if (clsRes.error) throw new Error(clsRes.error.message);
+      const subRes = await supabase.from("subjects").select("id,name,name_en").in("id", subjIds);
       if (subRes.error) throw new Error(subRes.error.message);
-      const clsMap = new Map(
-        ((clsRes.data ?? []) as unknown as { id: string; name: string; name_en: string | null }[]).map((c) => [c.id, c])
-      );
       const subMap = new Map(
         ((subRes.data ?? []) as unknown as { id: string; name: string; name_en: string | null }[]).map((s) => [s.id, s])
       );
@@ -273,14 +297,15 @@ export function useDiary(): UseDiaryResult {
         })
       );
 
+      const allowedCsIds = cs.map((x) => x.id);
       const dRes = await supabase
         .from("diary_entries")
         .select("id,class_subject_id,entry_date,lh,unit,topic,total_students,present_count,absent_count,remarks,activities,special_remark,special_in_monthly,methods,student_activities,student_feedback,evaluation_done,section_id,attendance_taken")
-        .eq("teacher_user_id", userId)
         .eq("org_id", orgId)
+        .in("class_subject_id", allowedCsIds)
         .order("entry_date", { ascending: false })
         .order("created_at", { ascending: false })
-        .limit(200);
+        .limit(300);
       if (dRes.error) throw new Error(dRes.error.message);
       setEntries(
         (((dRes.data ?? []) as unknown) as DiaryRow[]).map((r) => ({
@@ -310,7 +335,7 @@ export function useDiary(): UseDiaryResult {
     } finally {
       setLoading(false);
     }
-  }, [orgId, userId]);
+  }, [orgId, userId, isFullAdmin, activeMemberships]);
 
   useEffect(() => {
     void reload();

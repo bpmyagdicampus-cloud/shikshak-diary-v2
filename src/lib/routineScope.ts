@@ -145,6 +145,57 @@ export function entryMatchesTeacher(
   const entryTeacher = (entry.teacher_name ?? "").trim().toLowerCase();
   if (myName.length >= 3 && entryTeacher.length >= 3) {
     if (entryTeacher === myName || entryTeacher.includes(myName)) return true;
+    if (entryTeacher.length >= 5 && myName.includes(entryTeacher)) return true;
   }
   return false;
+}
+
+export interface DeptMembershipLike {
+  role: string;
+  department_id: string | null;
+}
+
+/**
+ * Resolves ALL department IDs a teacher/department_head belongs to:
+ *  - Active teacher / department_head memberships in the current campus
+ *  - Plus departments of any class_subjects assigned directly to the user
+ */
+export async function fetchUserTeachingDeptIds(
+  orgId: string,
+  userId: string,
+  activeMemberships: DeptMembershipLike[],
+): Promise<Set<string>> {
+  const deptIds = new Set<string>();
+  for (const m of activeMemberships) {
+    if ((m.role === "teacher" || m.role === "department_head") && m.department_id) {
+      deptIds.add(m.department_id);
+    }
+  }
+
+  const csRes = await supabase
+    .from("class_subjects")
+    .select("class_id")
+    .eq("org_id", orgId)
+    .eq("teacher_user_id", userId)
+    .is("archived_at", null);
+
+  const classIds = Array.from(
+    new Set(
+      asRows<{ class_id: string | null }>(csRes.data)
+        .map((x) => x.class_id)
+        .filter((x): x is string => Boolean(x)),
+    ),
+  );
+
+  if (classIds.length > 0) {
+    const clsRes = await supabase
+      .from("classes")
+      .select("department_id")
+      .in("id", classIds);
+    asRows<{ department_id: string | null }>(clsRes.data).forEach((c) => {
+      if (c.department_id) deptIds.add(c.department_id);
+    });
+  }
+
+  return deptIds;
 }

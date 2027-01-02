@@ -68,6 +68,7 @@ export default function Members() {
   const [fEmail, setFEmail] = useState("");
   const [fRole, setFRole] = useState<string>("teacher");
   const [fDept, setFDept] = useState("");
+  const [fExtraDepts, setFExtraDepts] = useState<string[]>([]);
   const [fActive, setFActive] = useState(true);
   const [fCanView, setFCanView] = useState(true);
   const [fCanEdit, setFCanEdit] = useState(true);
@@ -126,6 +127,10 @@ export default function Members() {
     setFEmail(r.email ?? "");
     setFRole(r.role);
     setFDept(r.department_id ?? "");
+    const extra = rows
+      .filter((x) => x.user_id === r.user_id && x.id !== r.id && x.role === "teacher" && x.department_id && x.is_active)
+      .map((x) => x.department_id as string);
+    setFExtraDepts(Array.from(new Set(extra)));
     setFActive(r.is_active);
     setFCanView(r.can_view !== false);
     setFCanEdit(r.can_edit !== false);
@@ -173,6 +178,60 @@ export default function Members() {
       async () => {
         const pRes = await supabase.from("memberships").update({ can_view: fCanView, can_edit: fCanEdit, can_delete: fCanDelete }).eq("id", sel.id);
         return pRes.error && !/can_view|can_edit|can_delete/i.test(pRes.error.message) ? pRes.error.message : null;
+      },
+      async () => {
+        // बहु-विभागमा पढाउने शिक्षकका लागि थप विभागका teacher सदस्यताहरू सिंक गर्ने
+        if (fRole !== "teacher" && fRole !== "department_head") return null;
+        const desiredExtra = new Set(fExtraDepts.filter((d) => d && d !== fDept));
+        const existingExtraRows = rows.filter(
+          (x) => x.user_id === sel.user_id && x.id !== sel.id && x.role === "teacher" && Boolean(x.department_id),
+        );
+        const existingByDept = new Map(existingExtraRows.map((x) => [x.department_id as string, x]));
+
+        // थप्नुपर्ने वा पुनः सक्रिय गर्नुपर्ने विभागहरू
+        for (const deptId of desiredExtra) {
+          const ex = existingByDept.get(deptId);
+          if (ex) {
+            if (!ex.is_active) {
+              const u = await supabase
+                .from("memberships")
+                .update({ is_active: true, can_view: fCanView, can_edit: fCanEdit, can_delete: fCanDelete })
+                .eq("id", ex.id);
+              if (u.error) return u.error.message;
+            }
+          } else {
+            const ins = await supabase.from("memberships").insert({
+              org_id: orgId,
+              user_id: sel.user_id,
+              role: "teacher",
+              department_id: deptId,
+              is_active: fActive,
+              can_view: fCanView,
+              can_edit: fCanEdit,
+              can_delete: fCanDelete,
+            });
+            if (ins.error) {
+              // Fallback without optional permission columns if older schema
+              const insBase = await supabase.from("memberships").insert({
+                org_id: orgId,
+                user_id: sel.user_id,
+                role: "teacher",
+                department_id: deptId,
+                is_active: fActive,
+              });
+              if (insBase.error) return insBase.error.message;
+            }
+          }
+        }
+
+        // हटाइएका अतिरिक्त विभाग सदस्यताहरू मेटाउने
+        for (const ex of existingExtraRows) {
+          if (ex.department_id && !desiredExtra.has(ex.department_id)) {
+            const del = await supabase.from("memberships").delete().eq("id", ex.id);
+            if (del.error) return del.error.message;
+          }
+        }
+        return null;
       },
     ];
     for (const step of steps) {
@@ -287,12 +346,61 @@ export default function Members() {
                   </select>
                 </label>
                 <label className="block text-sm">
-                  <span className="mb-1 block font-medium">{tx("विभाग", "Department")}</span>
-                  <select className={inputCls} value={fDept} onChange={(e) => setFDept(e.target.value)}>
+                  <span className="mb-1 block font-medium">{tx("मुख्य विभाग", "Primary department")}</span>
+                  <select
+                    className={inputCls}
+                    value={fDept}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setFDept(next);
+                      setFExtraDepts((prev) => prev.filter((id) => id !== next));
+                    }}
+                  >
                     <option value="">{tx("छान्नुहोस्", "Select")}</option>
                     {depts.map((d) => <option key={d.id} value={d.id}>{pick(d.name, d.name_en)}</option>)}
                   </select>
                 </label>
+                {(fRole === "teacher" || fRole === "department_head") && depts.length > 1 && (
+                  <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-3 sm:col-span-2 dark:border-indigo-900/60 dark:bg-indigo-950/25">
+                    <p className="mb-1 text-xs font-semibold text-indigo-900 dark:text-indigo-200">
+                      {tx("थप पढाउने विभागहरू (बहु-विभाग शिक्षक)", "Additional teaching departments (Multi-department)")}
+                    </p>
+                    <p className="mb-2 text-[11px] text-slate-500 dark:text-slate-400">
+                      {tx("अन्य विभागमा पनि पढाउने भए यहाँ टिक गर्नुहोस्—ती विभागको रुटिन, डायरी, मूल्याङ्कन र SQC स्वतः खुल्छ।", "Tick any other departments this teacher teaches in—routine, diary, assessments & SQC will unlock automatically.")}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {depts
+                        .filter((d) => d.id !== fDept)
+                        .map((d) => {
+                          const checked = fExtraDepts.includes(d.id);
+                          return (
+                            <label
+                              key={d.id}
+                              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                                checked
+                                  ? "border-indigo-500 bg-indigo-100/90 text-indigo-900 dark:border-indigo-400 dark:bg-indigo-900/50 dark:text-indigo-100"
+                                  : "border-slate-200 bg-white text-slate-700 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    setFExtraDepts((prev) => Array.from(new Set([...prev, d.id])));
+                                  } else {
+                                    setFExtraDepts((prev) => prev.filter((id) => id !== d.id));
+                                  }
+                                }}
+                                className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600"
+                              />
+                              {pick(d.name, d.name_en)}
+                            </label>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
                 <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:col-span-2 dark:border-slate-700 dark:bg-slate-800/40">
                   <p className="mb-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
                     {tx("पहुँच र अनुमति (Permissions)", "Access & Permissions")}

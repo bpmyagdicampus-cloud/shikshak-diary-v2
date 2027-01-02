@@ -44,7 +44,8 @@ export default function Records() {
   const initialTab = params.get("tab");
   const [tab] = useState<Tab>((initialTab as Tab) || "assessment");
   const [csFilter, setCsFilter] = useState("");
-  const list = useAssessments(csFilter);
+  const allowedCsIds = useMemo(() => mine.items.map((c) => c.id), [mine.items]);
+  const list = useAssessments(csFilter, allowedCsIds);
   const typeList = useAssessmentTypes();
   const kinds = typeList.types.filter((t) => t.isActive).map((t) => ({ code: t.code, label: tx(t.nameNe, t.nameEn) }));
   const [modal, setModal] = useState<ModalState>(null);

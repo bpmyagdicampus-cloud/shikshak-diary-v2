@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { useAuthStore } from "../lib/store";
+import { useAuth } from "../lib/auth";
+import { fetchUserTeachingDeptIds } from "../lib/routineScope";
 
 export type PlanStatus = "draft" | "submitted" | "approved";
 
@@ -128,6 +130,8 @@ export function useMyClassSubjectsForPlan(showAllForAdmin = false): {
 } {
   const orgId = useAuthStore((s) => s.currentCampusId);
   const userId = useAuthStore((s) => s.session?.user.id ?? null);
+  const { can, activeMemberships } = useAuth();
+  const isFullAdmin = showAllForAdmin || can.campusAdmin || can.superAdmin;
   const [items, setItems] = useState<MyClassSubject[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -142,19 +146,36 @@ export function useMyClassSubjectsForPlan(showAllForAdmin = false): {
       setLoading(true);
       setError(null);
       try {
-        let q = supabase
-          .from("class_subjects")
-          .select("id,class_id,subject_id,teacher_user_id,total_lh")
-          .eq("org_id", orgId)
-          .is("archived_at", null);
-
-        if (!showAllForAdmin) {
-          q = q.eq("teacher_user_id", userId);
-        }
-
-        const cs = await q;
+        const [cs, clsDeptsRes, teachingDeptIds] = await Promise.all([
+          supabase
+            .from("class_subjects")
+            .select("id,class_id,subject_id,teacher_user_id,total_lh")
+            .eq("org_id", orgId)
+            .is("archived_at", null),
+          supabase.from("classes").select("id,department_id").eq("org_id", orgId),
+          isFullAdmin
+            ? Promise.resolve(new Set<string>())
+            : fetchUserTeachingDeptIds(orgId, userId, activeMemberships),
+        ]);
         if (cs.error) throw new Error(cs.error.message);
-        const rows = ((cs.data ?? []) as unknown) as CsRow[];
+        const deptByClass = new Map(
+          ((clsDeptsRes.data ?? []) as { id: string; department_id: string | null }[]).map((c) => [c.id, c.department_id]),
+        );
+
+        const allRows = ((cs.data ?? []) as unknown) as CsRow[];
+        const rows = allRows
+          .filter((r) => {
+            if (isFullAdmin) return true;
+            if (r.teacher_user_id === userId) return true;
+            const dId = deptByClass.get(r.class_id);
+            return Boolean(dId && teachingDeptIds.has(dId));
+          })
+          .sort((a, b) => {
+            const aMine = a.teacher_user_id === userId ? 0 : 1;
+            const bMine = b.teacher_user_id === userId ? 0 : 1;
+            return aMine - bMine;
+          });
+
         if (!rows.length) {
           if (!cancelled) {
             setItems([]);
@@ -233,7 +254,7 @@ export function useMyClassSubjectsForPlan(showAllForAdmin = false): {
     return () => {
       cancelled = true;
     };
-  }, [orgId, userId, showAllForAdmin]);
+  }, [orgId, userId, isFullAdmin, activeMemberships]);
 
   return { items, loading, error };
 }
